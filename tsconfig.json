@@ -1,4 +1,8 @@
 {
   "include": [],
-  "references": [{ "path": "packages/shared" }, { "path": "packages/sites" }]
+  "references": [
+    { "path": "packages/shared" },
+    { "path": "packages/sites" },
+    { "path": "apps/server" }
+  ]
 }
