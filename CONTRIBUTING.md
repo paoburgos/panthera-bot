@@ -21,7 +21,7 @@ pnpm dev               # server on 127.0.0.1:8787, dashboard on http://localhost
 
 ## Before pushing
 
-Run `pnpm check` (format check, lint, typecheck, test). It must pass; CI is the gate and runs the same checks plus `pnpm build`, `pnpm audit` and gitleaks.
+Run `pnpm check` (format check, lint, typecheck, test). It must pass; CI is the gate and runs the same checks plus `pnpm build`, `pnpm audit` and gitleaks. If the repo ever moves to a GitHub organization, gitleaks-action v2 needs a `GITLEAKS_LICENSE` secret.
 
 Every package exposes the same scripts: `dev`, `build`, `typecheck`, `lint`, `test`. At the root, `pnpm build:deps` builds the shared packages and the server's types; it runs automatically before `dev`, `lint`, `typecheck` and `test`.
 
