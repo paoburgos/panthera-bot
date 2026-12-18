@@ -12,9 +12,9 @@
 
 ## Global Constraints
 
-- Node `>=24 <25`; `.node-version` = `24`; `engine-strict=true`.
+- Node `>=24 <25`; `.node-version` = `24`; `engineStrict: true` (in `pnpm-workspace.yaml`; pnpm 12 ignores `.npmrc`).
 - `packageManager` pins an exact pnpm version; install via `corepack enable`.
-- Every dependency pinned **exactly** (`save-exact=true`), latest stable at build time, and old enough to satisfy `minimumReleaseAge` = 1440 minutes. Resolve versions with `pnpm view <pkg> version` / `time`.
+- Every dependency pinned **exactly** (`saveExact: true` in `pnpm-workspace.yaml`), latest stable at build time, and old enough to satisfy `minimumReleaseAge` = 1440 minutes. Resolve versions with `pnpm view <pkg> version` / `time`.
 - Dependency install scripts blocked by default; only `esbuild` allowed (with a comment saying it's needed by Vite/tsx). Use the setting names of the pnpm version you pin (spec §11).
 - ESM only (`"type": "module"`) in every package.
 - `tsconfig.base.json` flags: `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `verbatimModuleSyntax`, `isolatedModules`, `forceConsistentCasingInFileNames`, `skipLibCheck: true`, target `ES2024`.
@@ -40,7 +40,7 @@
 
 **Files:**
 
-- Create: `package.json`, `pnpm-workspace.yaml`, `.npmrc`, `.node-version`, `.editorconfig`, `.gitignore`, `.env.example`, `.prettierrc.json`, `.prettierignore`, `tsconfig.base.json`, `tsconfig.json` (solution file, `files: []`, references filled in by later tasks), `eslint.config.js`, `vitest.config.ts`
+- Create: `package.json`, `pnpm-workspace.yaml`, `.node-version`, `.editorconfig`, `.gitignore`, `.env.example`, `.prettierrc.json`, `.prettierignore`, `tsconfig.base.json`, `tsconfig.json` (solution file, `files: []`, references filled in by later tasks), `eslint.config.js`, `vitest.config.ts`
 
 **Interfaces:**
 
@@ -48,7 +48,7 @@
 - Produces: `vitest.config.ts` with `test.projects: ["packages/*", "apps/*"]`. Each package adds its own `vitest.config.ts`.
 - Produces: `eslint.config.js` that later tasks extend only by adding globs to an `ignores` entry or a per-folder override block.
 
-- [ ] **Step 1:** `corepack enable`, then create `package.json` with `"private": true`, `"type": "module"`, `packageManager` (exact latest pnpm), `engines.node: ">=24 <25"`, the scripts above. `.npmrc`: `engine-strict=true`, `save-exact=true`. `pnpm-workspace.yaml`: `packages: ["apps/*", "packages/*"]`, `minimumReleaseAge: 1440`, install-script allowlist with only `esbuild`.
+- [ ] **Step 1:** `corepack enable`, then create `package.json` with `"private": true`, `"type": "module"`, `packageManager` (exact latest pnpm), `engines.node: ">=24 <25"`, the scripts above. `pnpm-workspace.yaml`: `packages: ["apps/*", "packages/*"]`, `engineStrict: true`, `saveExact: true`, `minimumReleaseAge: 1440`, `allowBuilds` with only `esbuild` (pnpm 12 ignores `.npmrc`, so there is none).
 - [ ] **Step 2:** `.gitignore` covers `node_modules`, `dist`, `coverage`, `*.tsbuildinfo`, `.env`, `.env.*` with `!.env.example`, `.DS_Store`. Do **not** git-ignore `routeTree.gen.ts` (TanStack recommends committing it; it's only excluded from ESLint and Prettier). `.env.example` documents `HOST=127.0.0.1`, `PORT=8787`, `LOG_LEVEL=info`, `NODE_ENV=development`, each with a one-line comment.
 - [ ] **Step 3:** Install dev deps at root: `typescript`, `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-config-prettier`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, `globals`, `prettier`, `vitest`. Write `tsconfig.base.json` (Global Constraints flags, `composite: true`, `declaration: true`, `sourceMap: true`) and `eslint.config.js` (ignores `**/dist`, `**/coverage`, `**/routeTree.gen.ts` with a reason comment; strictTypeChecked + stylisticTypeChecked; `projectService: true`; the rules in spec §8.2; `restrict-template-expressions` with `allowNumber: true` and a reason; react plugins scoped to `apps/web/**`; `no-console: error` scoped to `apps/server/**`; prettier config last). `.prettierignore` mirrors the generated-file globs and `pnpm-lock.yaml`.
 - [ ] **Step 4: Verify**

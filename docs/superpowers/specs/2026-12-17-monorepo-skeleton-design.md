@@ -88,10 +88,10 @@ The skeleton implements none of the speed work, but it must not block it:
 
 ### 7.3 Supply chain
 
-- `packageManager` field pins the exact pnpm version (installed via Corepack). `engines` requires Node `>=24 <25`; `engine-strict=true`.
+- `packageManager` field pins the exact pnpm version (installed via Corepack). `engines` requires Node `>=24 <25`; `engineStrict: true` (set in `pnpm-workspace.yaml`; pnpm 12 ignores `.npmrc`).
 - `.node-version` file (`24`) for version managers.
-- All dependency versions pinned **exactly** (`save-exact=true`); `pnpm-lock.yaml` committed; CI installs with `--frozen-lockfile`.
-- pnpm's default of **blocking dependency install scripts** stays on; any exception is listed explicitly in `onlyBuiltDependencies` with a reason (expected: `esbuild`, used by Vite/tsx).
+- All dependency versions pinned **exactly** (`saveExact: true` in `pnpm-workspace.yaml`); `pnpm-lock.yaml` committed; CI installs with `--frozen-lockfile`.
+- pnpm's default of **blocking dependency install scripts** stays on; any exception is listed explicitly in `allowBuilds` with a reason (expected: `esbuild`, used by Vite/tsx).
 - pnpm `minimumReleaseAge` set (e.g. 1440 minutes / 1 day) so freshly published, possibly compromised versions aren't installed immediately.
 - Dependabot for npm and GitHub Actions, weekly, grouped.
 
@@ -159,7 +159,7 @@ The skeleton implements none of the speed work, but it must not block it:
 ### Root
 
 - `pnpm-workspace.yaml`, root `package.json` with workspace scripts (`dev` runs server + web in parallel via `pnpm -r --parallel`, `check`, `build`, `format`).
-- `.editorconfig`, `.gitignore`, `.npmrc`, `.node-version`, `.env.example`, `.prettierrc`, `eslint.config.js`, `tsconfig.base.json`, `vitest` workspace config.
+- `.editorconfig`, `.gitignore`, `.node-version`, `.env.example`, `.prettierrc`, `eslint.config.js`, `tsconfig.base.json`, `vitest` workspace config.
 - `.github/workflows/ci.yml`, `.github/dependabot.yml`.
 - `CONTRIBUTING.md`; README updated (Node 24, Hono decided, Getting Started section).
 

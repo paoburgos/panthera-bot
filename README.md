@@ -2,7 +2,20 @@
 
 An automated restock monitor and checkout bot. Panthera watches product pages across supported retailers and buys an item as soon as it comes back in stock, using your saved account, shipping, and payment details.
 
-> **Status:** Planning. Nothing is implemented yet. The tech stack is chosen (see [Tech Stack](#tech-stack)), and this document lays out the goals, features and roadmap.
+> **Status:** Early development. The monorepo skeleton (a Hono server and a Vite dashboard showing server health) is in place; no monitoring or checkout yet. The tech stack is chosen (see [Tech Stack](#tech-stack)), and this document lays out the goals, features and roadmap.
+
+---
+
+## Getting Started
+
+```sh
+corepack enable
+pnpm install
+cp .env.example .env
+pnpm dev
+```
+
+The server listens on `127.0.0.1:8787` and the dashboard on `http://localhost:5173`. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
 
 ---
 
@@ -69,8 +82,8 @@ If a heavy part shows up later (for example, watching thousands of products), we
 
 | Concern              | Choice                                               | Notes                                                                |
 | -------------------- | ---------------------------------------------------- | -------------------------------------------------------------------- |
-| Runtime              | Node.js 22 LTS                                       | Bun's Playwright support is still uneven                             |
-| API server           | Hono or Fastify                                      | Lightweight and type-safe                                            |
+| Runtime              | Node.js 24 LTS                                       | Bun's Playwright support is still uneven                             |
+| API server           | Hono                                                 | Lightweight and type-safe                                            |
 | Browser automation   | Playwright                                           | A saved browser profile per account so logins persist                |
 | Simple stock checks  | Native `fetch`                                       | For stores with public product or stock data; lighter than a browser |
 | Database             | SQLite + Drizzle ORM                                 | One file, no server; Postgres only if it ever goes multi-user        |
@@ -183,7 +196,6 @@ packages/
 
 ## Open Questions
 
-- **Hono vs. Fastify** for the API server.
 - **Secrets:** OS keychain vs. master-password encryption.
 - **Hosting:** run locally, or on a VPS for 24/7 uptime.
 
