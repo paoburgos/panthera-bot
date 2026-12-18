@@ -15,7 +15,7 @@ cp .env.example .env
 pnpm dev
 ```
 
-The server listens on `127.0.0.1:8787` and the dashboard on `http://localhost:5173`. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
+The server listens on `127.0.0.1:8787` and the dashboard on `http://127.0.0.1:5173`. The root `.env` is read by the server and by the dashboard's dev proxy, so changing `PORT` there moves both; variables already set in your shell take precedence. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
 
 ---
 

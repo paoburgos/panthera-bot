@@ -8,8 +8,12 @@ Requires Node 24 (see `.node-version`).
 corepack enable        # installs the pnpm version pinned in package.json
 pnpm install
 cp .env.example .env
-pnpm dev               # server on 127.0.0.1:8787, dashboard on http://localhost:5173
+pnpm dev               # server on 127.0.0.1:8787, dashboard on http://127.0.0.1:5173
 ```
+
+The repo-root `.env` is optional. The server's `dev` and `start` scripts load it with Node's `--env-file-if-exists` (Node prints a one-line notice when it is missing), and `apps/web/vite.config.ts` reads `HOST` and `PORT` from it so the `/api` dev proxy follows the server. Variables already set in the shell win over the file (so `pnpm start` always runs with `NODE_ENV=production`). These values are only used in config and never reach browser code.
+
+`pnpm dev` also runs the packages' `tsc --watch`, so edits in `packages/*` are picked up without restarting.
 
 `pnpm-workspace.yaml` holds the pnpm settings: exact version pinning, a one-day minimum release age, strict engines, and the install-script allowlist.
 

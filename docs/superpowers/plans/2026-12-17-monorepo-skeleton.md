@@ -44,7 +44,7 @@
 
 **Interfaces:**
 
-- Produces: root scripts `dev`, `build`, `typecheck` (`tsc -b`), `lint` (`eslint . --max-warnings 0`), `test` (`vitest run`), `format` (`prettier --write .`), `format:check` (`prettier --check .`), `check` (`format:check && lint && typecheck && test`), `predev` (`pnpm -r --filter "./packages/*" build`, so the server and web can resolve `dist/` from the packages). `dev` runs `pnpm -r --parallel --filter "./apps/*" dev`.
+- Produces: root scripts `dev`, `build`, `typecheck` (`tsc -b`), `lint` (`eslint . --max-warnings 0`), `test` (`vitest run`), `format` (`prettier --write .`), `format:check` (`prettier --check .`), `check` (`format:check && lint && typecheck && test`), `build:deps` (`pnpm -r --filter "./packages/*" --filter @panthera/server build`: builds the packages, so the server and web can resolve their `dist/`, and the server's types, which the web imports for `AppType`); `predev`, `prelint`, `pretypecheck` and `pretest` all run `pnpm build:deps`. `dev` runs `pnpm -r --parallel --filter "./packages/*" --filter "./apps/*" dev` (the packages' `dev` is `tsc --watch`, so package edits are picked up). The repo-root `.env` is loaded by the server's `dev`/`start` scripts (`--env-file-if-exists`) and by `apps/web/vite.config.ts` (for the proxy target); shell variables win.
 - Produces: `vitest.config.ts` with `test.projects: ["packages/*", "apps/*"]`. Each package adds its own `vitest.config.ts`.
 - Produces: `eslint.config.js` that later tasks extend only by adding globs to an `ignores` entry or a per-folder override block.
 
