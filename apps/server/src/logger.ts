@@ -9,12 +9,6 @@ const SECRET_FIELDS = [
   "token",
   "authorization",
   "cookie",
-  "card",
-  "cardNumber",
-  "cardNum",
-  "cardCvv",
-  "cardCvc",
-  "cardExpiry",
   "cvv",
   "cvc",
 ] as const;
@@ -28,13 +22,40 @@ export const REDACT_PATHS: readonly string[] = [
   'req.headers["set-cookie"]',
 ];
 
+const CARD_KEY = /card/i;
+const CENSOR = "[Redacted]";
+
+function censorCardKeys(
+  value: Record<string, unknown>,
+  depth: number,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (CARD_KEY.test(key)) out[key] = CENSOR;
+    else if (
+      depth === 0 &&
+      typeof child === "object" &&
+      child !== null &&
+      !Array.isArray(child)
+    )
+      out[key] = censorCardKeys(child as Record<string, unknown>, 1);
+    else out[key] = child;
+  }
+  return out;
+}
+
 export function createLogger(
   config: Pick<Config, "logLevel" | "nodeEnv">,
   destination?: DestinationStream,
 ): Logger {
   const options = {
     level: config.logLevel,
-    redact: { paths: [...REDACT_PATHS], censor: "[Redacted]" },
+    redact: { paths: [...REDACT_PATHS], censor: CENSOR },
+    // fast-redact has no prefix globs, so any key containing "card" (cardNumber,
+    // card_holder, creditCard, ...) is censored here at depth 0 and 1.
+    formatters: {
+      log: (object: Record<string, unknown>) => censorCardKeys(object, 0),
+    },
   };
   if (destination) return pino(options, destination);
   if (config.nodeEnv === "development") {
