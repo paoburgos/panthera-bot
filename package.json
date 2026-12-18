@@ -7,7 +7,10 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "predev": "pnpm -r --filter \"./packages/*\" build",
+    "build:packages": "pnpm -r --filter \"./packages/*\" build",
+    "predev": "pnpm build:packages",
+    "pretypecheck": "pnpm build:packages",
+    "pretest": "pnpm build:packages",
     "dev": "pnpm -r --parallel --filter \"./apps/*\" dev",
     "build": "pnpm -r build",
     "typecheck": "tsc -b",
