@@ -4,7 +4,7 @@
 
 **Goal:** A runnable, strictly-typed, linted, tested pnpm monorepo (`apps/server`, `apps/web`, `packages/shared`, `packages/sites`) where the dashboard shows the server's health through Hono's typed client, with CI and a security baseline in place.
 
-**Architecture:** Plain pnpm workspaces with TypeScript project references (`tsc -b`). `packages/*` compile to `dist/` and are consumed via `workspace:*`. The Hono server is built by a `createApp` factory (tested with `app.request`) and started by a thin `index.ts`. The Vite dashboard proxies `/api` to the server (same-origin, no CORS) and imports only the server's *type* `AppType`.
+**Architecture:** Plain pnpm workspaces with TypeScript project references (`tsc -b`). `packages/*` compile to `dist/` and are consumed via `workspace:*`. The Hono server is built by a `createApp` factory (tested with `app.request`) and started by a thin `index.ts`. The Vite dashboard proxies `/api` to the server (same-origin, no CORS) and imports only the server's _type_ `AppType`.
 
 **Tech Stack:** Node 24, pnpm (Corepack), TypeScript, Hono + `@hono/node-server`, Zod, pino, Vite + React, TanStack Router/Query, Tailwind CSS, shadcn/ui base, Vitest, Testing Library, ESLint (typescript-eslint) + Prettier, GitHub Actions, Dependabot, gitleaks.
 
@@ -28,20 +28,22 @@
 
 ## Review Focus
 
-1. **Dashboard opened while the server is down** → the page shows a clear "Server unreachable" state, not a blank page or an uncaught error. *(Task 7, test `renders unreachable state`)*
-2. **Server responds with a body that doesn't match `HealthResponseSchema`** (e.g. old server, proxy error page returning HTML) → treated as an error state, never rendered as data. *(Task 7, test `fetchHealth rejects a schema-mismatched body`)*
-3. **Port already in use at startup** → the server logs one fatal line naming the port and exits with code 1, instead of hanging or crashing with a raw stack. *(Task 6, test `startServer exits 1 when the port is taken`)*
-4. **`HOST` deliberately set to a non-loopback address** → allowed, but startup logs a `warn` that the bot is reachable from the network. *(Task 4, test `isLoopbackHost`; Task 6, test `warns when host is not loopback`)*
-5. **Oversized or thrown-error requests** → 413 / 500 with a generic JSON body and request ID; no stack trace or error message reaches the client. *(Task 5, tests `413 for oversized body`, `500 hides internals`)*
+1. **Dashboard opened while the server is down** → the page shows a clear "Server unreachable" state, not a blank page or an uncaught error. _(Task 7, test `renders unreachable state`)_
+2. **Server responds with a body that doesn't match `HealthResponseSchema`** (e.g. old server, proxy error page returning HTML) → treated as an error state, never rendered as data. _(Task 7, test `fetchHealth rejects a schema-mismatched body`)_
+3. **Port already in use at startup** → the server logs one fatal line naming the port and exits with code 1, instead of hanging or crashing with a raw stack. _(Task 6, test `startServer exits 1 when the port is taken`)_
+4. **`HOST` deliberately set to a non-loopback address** → allowed, but startup logs a `warn` that the bot is reachable from the network. _(Task 4, test `isLoopbackHost`; Task 6, test `warns when host is not loopback`)_
+5. **Oversized or thrown-error requests** → 413 / 500 with a generic JSON body and request ID; no stack trace or error message reaches the client. _(Task 5, tests `413 for oversized body`, `500 hides internals`)_
 
 ---
 
 ### Task 1: Root workspace and tooling
 
 **Files:**
+
 - Create: `package.json`, `pnpm-workspace.yaml`, `.npmrc`, `.node-version`, `.editorconfig`, `.gitignore`, `.env.example`, `.prettierrc.json`, `.prettierignore`, `tsconfig.base.json`, `tsconfig.json` (solution file, `files: []`, references filled in by later tasks), `eslint.config.js`, `vitest.config.ts`
 
 **Interfaces:**
+
 - Produces: root scripts `dev`, `build`, `typecheck` (`tsc -b`), `lint` (`eslint . --max-warnings 0`), `test` (`vitest run`), `format` (`prettier --write .`), `format:check` (`prettier --check .`), `check` (`format:check && lint && typecheck && test`), `predev` (`pnpm -r --filter "./packages/*" build`, so the server and web can resolve `dist/` from the packages). `dev` runs `pnpm -r --parallel --filter "./apps/*" dev`.
 - Produces: `vitest.config.ts` with `test.projects: ["packages/*", "apps/*"]`. Each package adds its own `vitest.config.ts`.
 - Produces: `eslint.config.js` that later tasks extend only by adding globs to an `ignores` entry or a per-folder override block.
@@ -50,8 +52,8 @@
 - [ ] **Step 2:** `.gitignore` covers `node_modules`, `dist`, `coverage`, `*.tsbuildinfo`, `.env`, `.env.*` with `!.env.example`, `.DS_Store`. Do **not** git-ignore `routeTree.gen.ts` (TanStack recommends committing it; it's only excluded from ESLint and Prettier). `.env.example` documents `HOST=127.0.0.1`, `PORT=8787`, `LOG_LEVEL=info`, `NODE_ENV=development`, each with a one-line comment.
 - [ ] **Step 3:** Install dev deps at root: `typescript`, `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-config-prettier`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, `globals`, `prettier`, `vitest`. Write `tsconfig.base.json` (Global Constraints flags, `composite: true`, `declaration: true`, `sourceMap: true`) and `eslint.config.js` (ignores `**/dist`, `**/coverage`, `**/routeTree.gen.ts` with a reason comment; strictTypeChecked + stylisticTypeChecked; `projectService: true`; the rules in spec §8.2; `restrict-template-expressions` with `allowNumber: true` and a reason; react plugins scoped to `apps/web/**`; `no-console: error` scoped to `apps/server/**`; prettier config last). `.prettierignore` mirrors the generated-file globs and `pnpm-lock.yaml`.
 - [ ] **Step 4: Verify**
-  Run: `pnpm install && pnpm format:check && git check-ignore .env && ! git check-ignore .env.example`
-  Expected: install succeeds without running any install scripts except esbuild's; Prettier reports all files formatted; `git check-ignore .env` prints `.env`; the last command exits 0.
+      Run: `pnpm install && pnpm format:check && git check-ignore .env && ! git check-ignore .env.example`
+      Expected: install succeeds without running any install scripts except esbuild's; Prettier reports all files formatted; `git check-ignore .env` prints `.env`; the last command exits 0.
 - [ ] **Step 5: Commit** — `chore: add root workspace, TypeScript, ESLint, Prettier and Vitest config`
 
 ---
@@ -59,11 +61,13 @@
 ### Task 2: `packages/shared` — health schema
 
 **Files:**
+
 - Create: `packages/shared/package.json`, `tsconfig.json`, `vitest.config.ts`, `src/index.ts`, `src/health.ts`
 - Test: `packages/shared/src/health.test.ts`
 - Modify: root `tsconfig.json` (add reference)
 
 **Interfaces:**
+
 - Produces (from `@panthera/shared`):
   - `HealthResponseSchema = z.object({ status: z.literal("ok"), version: z.string().min(1), uptimeSeconds: z.number().int().nonnegative() })`
   - `type HealthResponse = z.infer<typeof HealthResponseSchema>`
@@ -84,28 +88,42 @@
 ### Task 3: `packages/sites` — adapter contract and registry
 
 **Files:**
+
 - Create: `packages/sites/package.json`, `tsconfig.json`, `vitest.config.ts`, `src/index.ts`, `src/adapter.ts`, `src/registry.ts`
 - Test: `packages/sites/src/registry.test.ts`
 - Modify: root `tsconfig.json` (add reference)
 
 **Interfaces:**
+
 - Produces (from `@panthera/sites`), in `adapter.ts` — first draft, expected to change (spec §9):
   ```ts
-  export interface ProductRef { readonly url: string; readonly sku?: string; readonly variant?: string }
+  export interface ProductRef {
+    readonly url: string;
+    readonly sku?: string;
+    readonly variant?: string;
+  }
   export type StockStatus =
-    | { readonly inStock: true; readonly priceMinor: number; readonly currency: string } // integer minor units (cents)
-    | { readonly inStock: false }
+    | {
+        readonly inStock: true;
+        readonly priceMinor: number;
+        readonly currency: string;
+      } // integer minor units (cents)
+    | { readonly inStock: false };
   export type CheckoutResult =
     | { readonly ok: true; readonly orderId: string }
-    | { readonly ok: false; readonly reason: string }
+    | { readonly ok: false; readonly reason: string };
   export interface SiteAdapter {
-    readonly id: string
-    readonly displayName: string
-    matchesUrl(url: URL): boolean
-    login(signal: AbortSignal): Promise<void>
-    checkStock(product: ProductRef, signal: AbortSignal): Promise<StockStatus>
-    addToCart(product: ProductRef, quantity: number, signal: AbortSignal): Promise<void>
-    checkout(signal: AbortSignal): Promise<CheckoutResult>
+    readonly id: string;
+    readonly displayName: string;
+    matchesUrl(url: URL): boolean;
+    login(signal: AbortSignal): Promise<void>;
+    checkStock(product: ProductRef, signal: AbortSignal): Promise<StockStatus>;
+    addToCart(
+      product: ProductRef,
+      quantity: number,
+      signal: AbortSignal,
+    ): Promise<void>;
+    checkout(signal: AbortSignal): Promise<CheckoutResult>;
   }
   ```
 - Produces, in `registry.ts`:
@@ -130,11 +148,13 @@
 ### Task 4: `apps/server` — config and logger
 
 **Files:**
+
 - Create: `apps/server/package.json`, `tsconfig.json`, `vitest.config.ts`, `src/config.ts`, `src/logger.ts`
 - Test: `apps/server/src/config.test.ts`, `apps/server/src/logger.test.ts`
 - Modify: root `tsconfig.json` (add reference)
 
 **Interfaces:**
+
 - Produces, in `config.ts`:
   - `type LogLevel = "fatal" | "error" | "warn" | "info" | "debug" | "trace"`
   - `interface Config { readonly host: string; readonly port: number; readonly logLevel: LogLevel; readonly nodeEnv: "development" | "production" | "test" }`
@@ -163,10 +183,12 @@
 ### Task 5: `apps/server` — Hono app, middleware and health route
 
 **Files:**
+
 - Create: `apps/server/src/app.ts`, `src/errors.ts`, `src/routes/health.ts`
 - Test: `apps/server/src/app.test.ts`, `src/errors.test.ts`
 
 **Interfaces:**
+
 - Consumes: `Logger` (Task 4), `HealthResponse` (Task 2).
 - Produces, in `errors.ts`:
   - `function notFoundHandler(c: Context): Response` → 404 `{ error: "not_found" }`
@@ -198,10 +220,12 @@
 ### Task 6: `apps/server` — entry point, startup errors and graceful shutdown
 
 **Files:**
+
 - Create: `apps/server/src/index.ts`, `src/start.ts`, `src/version.ts`
 - Test: `apps/server/src/start.test.ts`
 
 **Interfaces:**
+
 - Consumes: `loadConfig`, `isLoopbackHost`, `createLogger`, `createApp`.
 - Produces, in `version.ts`: `function readVersion(): string` — reads `../package.json` relative to `import.meta.url` with `fs`, validates `{ version: string }` with Zod.
 - Produces, in `start.ts`:
@@ -218,8 +242,8 @@
 - [ ] **Step 3:** Implement `version.ts`, `start.ts`, `index.ts`.
 - [ ] **Step 4:** Run `pnpm --filter @panthera/server test && pnpm --filter @panthera/server build && pnpm lint && pnpm typecheck` — Expected: pass.
 - [ ] **Step 5: Manual check**
-  Run: `pnpm --filter @panthera/server start &` then `curl -s 127.0.0.1:8787/api/health`, then `curl -s --max-time 2 http://$(ipconfig getifaddr en0):8787/api/health; echo "exit=$?"`, then `kill %1`.
-  Expected: first curl prints `{"status":"ok","version":"<version from apps/server/package.json>",…}`; second curl fails (non-zero exit); the server logs a clean shutdown.
+      Run: `pnpm --filter @panthera/server start &` then `curl -s 127.0.0.1:8787/api/health`, then `curl -s --max-time 2 http://$(ipconfig getifaddr en0):8787/api/health; echo "exit=$?"`, then `kill %1`.
+      Expected: first curl prints `{"status":"ok","version":"<version from apps/server/package.json>",…}`; second curl fails (non-zero exit); the server logs a clean shutdown.
 - [ ] **Step 6: Commit** — `feat(server): add entry point with startup errors and graceful shutdown`
 
 ---
@@ -227,12 +251,14 @@
 ### Task 7: `apps/web` — dashboard shell and health status
 
 **Files:**
+
 - Create: `apps/web/package.json`, `tsconfig.json`, `tsconfig.node.json`, `vite.config.ts`, `vitest.config.ts`, `index.html`, `components.json`, `src/main.tsx`, `src/index.css`, `src/routes/__root.tsx`, `src/routes/index.tsx`, `src/lib/utils.ts`, `src/lib/api.ts`, `src/features/health/fetch-health.ts`, `src/features/health/use-health.ts`, `src/features/health/health-status.tsx`, `src/test/setup.ts`
 - Generated (committed): `src/routeTree.gen.ts`
 - Test: `src/features/health/fetch-health.test.ts`, `src/features/health/health-status.test.tsx`
 - Modify: root `tsconfig.json` (add reference)
 
 **Interfaces:**
+
 - Consumes: `AppType` from `@panthera/server/app` (type-only import, `workspace:*` **dev** dependency + TS project reference), `HealthResponseSchema`/`HealthResponse` from `@panthera/shared`.
 - Produces:
   - `lib/api.ts`: `export const apiClient = hc<AppType>("/")` (calls go to `apiClient.api.health.$get()`).
@@ -259,8 +285,8 @@
 - [ ] **Step 3:** Implement the files above; generate `routeTree.gen.ts` by running the dev server or build once. `__root.tsx` holds `QueryClientProvider` and a page shell with the app name; `routes/index.tsx` renders `<HealthStatus />`.
 - [ ] **Step 4:** Run `pnpm --filter @panthera/web test && pnpm build && pnpm check` — Expected: all pass, zero warnings; `apps/web/dist` contains no server code (`grep -r "createApp\|pino" apps/web/dist` finds nothing).
 - [ ] **Step 5: Manual check**
-  Run: `pnpm dev`, open `http://127.0.0.1:5173`.
-  Expected: "Server online" with version and uptime increasing every 5 s. Stop only the server → within 5 s the page shows "Server unreachable". Restart → back to online.
+      Run: `pnpm dev`, open `http://127.0.0.1:5173`.
+      Expected: "Server online" with version and uptime increasing every 5 s. Stop only the server → within 5 s the page shows "Server unreachable". Restart → back to online.
 - [ ] **Step 6: Commit** — `feat(web): add dashboard shell with live server health`
 
 ---
@@ -268,21 +294,23 @@
 ### Task 8: CI, Dependabot, docs, and push
 
 **Files:**
+
 - Create: `.github/workflows/ci.yml`, `.github/dependabot.yml`, `CONTRIBUTING.md`
 - Modify: `README.md`
 
 **Interfaces:**
+
 - Consumes: root `check` and `build` scripts (Task 1).
 
 - [ ] **Step 1:** `ci.yml`: triggers `push` (all branches) and `pull_request`; top-level `permissions: contents: read`; `concurrency` cancels superseded runs per ref; one job on `ubuntu-latest`: checkout (`fetch-depth: 0` for gitleaks) → `actions/setup-node` with `node-version-file: .node-version` → `corepack enable` → `pnpm install --frozen-lockfile` → `pnpm check` → `pnpm build` → `pnpm audit --prod --audit-level=high` → gitleaks. Every `uses:` pinned to a full commit SHA with a `# vX.Y.Z` comment; look SHAs up with `git ls-remote https://github.com/<owner>/<action> refs/tags/<tag>`.
 - [ ] **Step 2:** `dependabot.yml`: ecosystems `npm` (directory `/`) and `github-actions`; weekly; grouped (one group for dev deps, one for prod deps); `cooldown: default-days: 1` to match `minimumReleaseAge`.
 - [ ] **Step 3:** `CONTRIBUTING.md` from spec §8.3: setup (`corepack enable`, `pnpm install`, `cp .env.example .env`), branch names, Conventional Commits, `pnpm check` before pushing, the shared script names, the lint-exception rule, the "no secrets in logs or code" rule, and that an auth layer is required before any purchase or credential endpoint. README: Node 22 → 24, Hono marked decided (drop it from Open Questions), add a "Getting Started" section linking CONTRIBUTING.
 - [ ] **Step 4: Verify locally**
-  Run: `rm -rf node_modules apps/*/node_modules packages/*/node_modules **/dist && pnpm install --frozen-lockfile && pnpm check && pnpm build && pnpm audit --prod --audit-level=high`
-  Expected: every command exits 0.
+      Run: `rm -rf node_modules apps/*/node_modules packages/*/node_modules **/dist && pnpm install --frozen-lockfile && pnpm check && pnpm build && pnpm audit --prod --audit-level=high`
+      Expected: every command exits 0.
 - [ ] **Step 5: Commit** — `ci: add CI workflow, Dependabot, and contributing guide`
 - [ ] **Step 6: Push** (owner approved)
-  Run: `git push -u origin chore/monorepo-skeleton`
-  Then check the run: `curl -s "https://api.github.com/repos/paoburgos/panthera-bot/actions/runs?branch=chore/monorepo-skeleton&per_page=1" | grep -E '"(status|conclusion)"'` until `status` is `completed`.
-  Expected: `conclusion: success`. If the repo is private and the API returns 404, ask the owner to check the Actions tab. If CI fails, fix, commit, push again.
+      Run: `git push -u origin chore/monorepo-skeleton`
+      Then check the run: `curl -s "https://api.github.com/repos/paoburgos/panthera-bot/actions/runs?branch=chore/monorepo-skeleton&per_page=1" | grep -E '"(status|conclusion)"'` until `status` is `completed`.
+      Expected: `conclusion: success`. If the repo is private and the API returns 404, ask the owner to check the Actions tab. If CI fails, fix, commit, push again.
 - [ ] **Step 7:** Tell the owner to open the PR from the link `git push` printed.

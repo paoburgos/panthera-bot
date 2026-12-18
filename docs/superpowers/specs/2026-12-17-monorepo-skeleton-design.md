@@ -40,23 +40,23 @@ The product competes with other bots on checkout speed. The skeleton doesn't imp
 
 ### 5.1 Already decided by the owner
 
-| Topic | Decision |
-| --- | --- |
-| Language | TypeScript everywhere |
-| Runtime | **Node.js 24 LTS** (README to be updated from 22) |
-| API framework | **Hono** (on `@hono/node-server`) |
-| Package manager | pnpm workspaces |
-| Frontend | Vite + React + TanStack Router + TanStack Query, Tailwind CSS, shadcn/ui |
-| Validation / shared types | Zod in `packages/shared` |
-| Tests | Vitest |
+| Topic                     | Decision                                                                 |
+| ------------------------- | ------------------------------------------------------------------------ |
+| Language                  | TypeScript everywhere                                                    |
+| Runtime                   | **Node.js 24 LTS** (README to be updated from 22)                        |
+| API framework             | **Hono** (on `@hono/node-server`)                                        |
+| Package manager           | pnpm workspaces                                                          |
+| Frontend                  | Vite + React + TanStack Router + TanStack Query, Tailwind CSS, shadcn/ui |
+| Validation / shared types | Zod in `packages/shared`                                                 |
+| Tests                     | Vitest                                                                   |
 
 ### 5.2 Approaches considered for tooling
 
-| Approach | Trade-off | Outcome |
-| --- | --- | --- |
-| **A. pnpm workspaces + ESLint (typescript-eslint, type-aware) + Prettier + Vitest** | Slower lint, more config; strongest type-aware checks (unawaited promises, unsafe `any`) | **Chosen** |
-| B. Same, with Biome instead of ESLint + Prettier | Fast and simple; type-aware checks are less complete | Rejected: weakest exactly where an async money-spending bot needs it most |
-| C. A + Turborepo/Nx | Caching pays off in large repos; extra layer for 4 packages | Deferred: easy to add if builds get slow |
+| Approach                                                                            | Trade-off                                                                                | Outcome                                                                   |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| **A. pnpm workspaces + ESLint (typescript-eslint, type-aware) + Prettier + Vitest** | Slower lint, more config; strongest type-aware checks (unawaited promises, unsafe `any`) | **Chosen**                                                                |
+| B. Same, with Biome instead of ESLint + Prettier                                    | Fast and simple; type-aware checks are less complete                                     | Rejected: weakest exactly where an async money-spending bot needs it most |
+| C. A + Turborepo/Nx                                                                 | Caching pays off in large repos; extra layer for 4 packages                              | Deferred: easy to add if builds get slow                                  |
 
 The owner asked for "whatever is quicker" because the bot must be fast. Dev tooling never ships with the bot, so it has no effect on runtime speed; A was chosen for reliability. (Builder: this was Claude's call on the owner's behalf.)
 
@@ -73,6 +73,7 @@ The skeleton implements none of the speed work, but it must not block it:
 ## 7. Security baseline
 
 ### 7.1 Server exposure
+
 - Server binds to **`127.0.0.1` only** by default (configurable via env, validated). Never `0.0.0.0` by default.
 - **No CORS.** In dev, Vite proxies `/api/*` to the server so the dashboard is same-origin. In production the server will serve the built dashboard itself (later phase). CORS stays off unless a future need is documented.
 - Hono `secureHeaders()` middleware on all responses.
@@ -80,11 +81,13 @@ The skeleton implements none of the speed work, but it must not block it:
 - Unknown routes return a generic 404; errors return a generic 500 JSON body. Stack traces and internal messages are logged, never sent to the client.
 
 ### 7.2 Configuration and secrets
+
 - All server config read once at startup from `process.env`, **parsed with a Zod schema**; the process exits with a clear message if invalid.
 - `.env` files gitignored; a committed `.env.example` documents every variable with safe defaults.
 - `pino` configured with **redaction** paths for likely secret fields (`password`, `token`, `authorization`, `cookie`, `card*`), so the habit exists before secrets do.
 
 ### 7.3 Supply chain
+
 - `packageManager` field pins the exact pnpm version (installed via Corepack). `engines` requires Node `>=24 <25`; `engine-strict=true`.
 - `.node-version` file (`24`) for version managers.
 - All dependency versions pinned **exactly** (`save-exact=true`); `pnpm-lock.yaml` committed; CI installs with `--frozen-lockfile`.
@@ -93,6 +96,7 @@ The skeleton implements none of the speed work, but it must not block it:
 - Dependabot for npm and GitHub Actions, weekly, grouped.
 
 ### 7.4 CI hardening
+
 - GitHub Actions workflow with top-level `permissions: contents: read`.
 - Third-party actions pinned to **full commit SHAs** (with a version comment).
 - Steps: checkout → setup Node 24 → enable Corepack → `pnpm install --frozen-lockfile` → `pnpm check` → `pnpm build` → `pnpm audit --prod --audit-level=high`.
@@ -101,18 +105,21 @@ The skeleton implements none of the speed work, but it must not block it:
 ## 8. Code standards
 
 ### 8.1 TypeScript
+
 - A root `tsconfig.base.json` that every package extends, with: `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`, `verbatimModuleSyntax`, `isolatedModules`, `forceConsistentCasingInFileNames`, `skipLibCheck: true`.
 - **ESM only** (`"type": "module"` everywhere).
 - Server and packages: `module`/`moduleResolution` `NodeNext`, target ES2024. Web: `moduleResolution: Bundler`, plus DOM libs.
 - TypeScript project references with `composite` so `tsc -b` typechecks the graph incrementally.
 
 ### 8.2 Lint and format
+
 - ESLint flat config at the root: `typescript-eslint` **`strictTypeChecked` + `stylisticTypeChecked`** with type information (`projectService`), plus `eslint-plugin-react-hooks` and `eslint-plugin-react-refresh` for `apps/web`, and `eslint-config-prettier` to turn off style rules Prettier owns.
 - Rules emphasised: `no-floating-promises`, `no-misused-promises`, `switch-exhaustiveness-check`, `consistent-type-imports`, `no-console` (error in server; use the logger).
 - Prettier with a minimal config; formatting is checked in CI, not debated in review.
 - No `eslint-disable` without an inline reason; zero warnings allowed (`--max-warnings 0`).
 
 ### 8.3 Conventions (`CONTRIBUTING.md`)
+
 - Branch names: `feat/…`, `fix/…`, `chore/…`, `docs/…`.
 - Conventional Commits for messages.
 - `pnpm check` must pass before pushing; CI is the gate.
@@ -121,17 +128,20 @@ The skeleton implements none of the speed work, but it must not block it:
 ## 9. Package design
 
 ### `packages/shared`
+
 - Zod schemas + inferred types shared by server and web.
 - Skeleton content: `HealthResponseSchema` (`{ status: "ok", version: string, uptimeSeconds: number }`) and its type.
 - Built with `tsc` to `dist/` with declarations; consumed via `workspace:*` and `exports` in `package.json`.
 - Tests: schema accepts valid / rejects invalid input.
 
 ### `packages/sites`
+
 - The retailer adapter **contract only**: a `SiteAdapter` interface (e.g. `id`, `checkStock`, `addToCart`, `checkout`, `login`) with input/output types, plus an empty, typed adapter registry.
 - No implementations. The interface is a first draft and is expected to change when the first real adapter (Pokémon Center) is built.
 - Tests: the registry rejects duplicate IDs and looks up by ID.
 
 ### `apps/server`
+
 - Hono app built in a factory (`createApp(deps)`) separate from `index.ts`, which handles env parsing, `serve()` and **graceful shutdown** on `SIGINT`/`SIGTERM`.
 - Routes mounted under `/api`. Skeleton route: `GET /api/health` returning `HealthResponse`.
 - Exports `AppType` for the typed client (type-only export, consumed by web).
@@ -139,6 +149,7 @@ The skeleton implements none of the speed work, but it must not block it:
 - Tests: `app.request()` against `/api/health`, 404 shape, error handler hides internals, secure headers present.
 
 ### `apps/web`
+
 - Vite + React + TypeScript, TanStack Router (file-based routing via its Vite plugin), TanStack Query, Tailwind CSS, shadcn/ui base config (`components.json`, `cn` util, theme tokens) with **no components yet**.
 - An API client module using Hono's `hc<AppType>` against `/api`, and a `useHealth()` query hook that validates responses with `HealthResponseSchema`.
 - One route `/` that shows server status (loading / ok / unreachable).
@@ -146,6 +157,7 @@ The skeleton implements none of the speed work, but it must not block it:
 - Tests: Vitest + Testing Library + jsdom; the status component renders each state.
 
 ### Root
+
 - `pnpm-workspace.yaml`, root `package.json` with workspace scripts (`dev` runs server + web in parallel via `pnpm -r --parallel`, `check`, `build`, `format`).
 - `.editorconfig`, `.gitignore`, `.npmrc`, `.node-version`, `.env.example`, `.prettierrc`, `eslint.config.js`, `tsconfig.base.json`, `vitest` workspace config.
 - `.github/workflows/ci.yml`, `.github/dependabot.yml`.
