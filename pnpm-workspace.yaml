@@ -1,0 +1,11 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Refuse versions published less than 1 day ago (minutes).
+minimumReleaseAge: 1440
+
+# Dependency install scripts are blocked by default; esbuild is the only
+# exception (its postinstall is needed by Vite/tsx).
+allowBuilds:
+  esbuild: true
