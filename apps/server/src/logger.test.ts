@@ -75,4 +75,61 @@ describe("createLogger", () => {
       expect(raw).not.toContain(secret);
     }
   });
+
+  describe("with an in-memory destination", () => {
+    function setup(): {
+      logger: ReturnType<typeof createLogger>;
+      raw(): string;
+    } {
+      let raw = "";
+      const destination = new Writable({
+        write(chunk: Buffer, _encoding, callback) {
+          raw += chunk.toString();
+          callback();
+        },
+      });
+      return {
+        logger: createLogger(
+          { logLevel: "info", nodeEnv: "test" },
+          destination,
+        ),
+        raw: () => raw,
+      };
+    }
+
+    it("keeps err message and stack for { err }", () => {
+      const ctx = setup();
+      ctx.logger.error({ err: new Error("boom") }, "m");
+      const line = JSON.parse(ctx.raw()) as {
+        err: { message: string; stack: string };
+      };
+      expect(line.err.message).toBe("boom");
+      expect(line.err.stack).toContain("boom");
+    });
+
+    it("keeps err message when logging an Error directly", () => {
+      const ctx = setup();
+      ctx.logger.error(new Error("boom2"));
+      const line = JSON.parse(ctx.raw()) as { err: { message: string } };
+      expect(line.err.message).toBe("boom2");
+    });
+
+    it("redacts card keys in child bindings", () => {
+      const ctx = setup();
+      ctx.logger.child({ cardZ: "4111" }).info("x");
+      const line = JSON.parse(ctx.raw()) as Record<string, unknown>;
+      expect(line["cardZ"]).toBe("[Redacted]");
+      expect(ctx.raw()).not.toContain("4111");
+    });
+
+    it("does not mutate the caller's object", () => {
+      const ctx = setup();
+      const payload = { cardNumber: "4111", nested: { cardCvv: "123" } };
+      ctx.logger.info(payload);
+      expect(payload).toEqual({
+        cardNumber: "4111",
+        nested: { cardCvv: "123" },
+      });
+    });
+  });
 });
