@@ -9,6 +9,7 @@
   "scripts": {
     "build:deps": "pnpm -r --filter \"./packages/*\" --filter @panthera/server build",
     "predev": "pnpm build:deps",
+    "prelint": "pnpm build:deps",
     "pretypecheck": "pnpm build:deps",
     "pretest": "pnpm build:deps",
     "dev": "pnpm -r --parallel --filter \"./apps/*\" dev",

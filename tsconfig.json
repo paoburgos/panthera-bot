@@ -3,6 +3,7 @@
   "references": [
     { "path": "packages/shared" },
     { "path": "packages/sites" },
-    { "path": "apps/server" }
+    { "path": "apps/server" },
+    { "path": "apps/web" }
   ]
 }
