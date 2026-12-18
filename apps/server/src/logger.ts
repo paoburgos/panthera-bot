@@ -54,14 +54,29 @@ function censorCardKeys(
 
 // pino resets the bindings formatter for child loggers, so child bindings are
 // censored by wrapping child() itself.
-function guardChildBindings(logger: Logger): Logger {
-  const originalChild = logger.child.bind(logger);
-  // pino's generic child() signature can't be expressed by a plain wrapper, so
-  // the wrapper is cast back to the original type.
+type ChildFn = (
+  this: Logger,
+  bindings: Bindings,
+  options?: ChildLoggerOptions,
+) => Logger;
+
+function guardChildBindings(logger: Logger, realChild: ChildFn): Logger {
+  // pino creates children with Object.create(parent), so each instance gets its
+  // own wrapper that calls pino's real child() on that exact instance. Casts are
+  // needed because pino's generic child() signature can't be matched by a plain
+  // wrapper.
   const guarded = (bindings: Bindings, options?: ChildLoggerOptions): Logger =>
-    guardChildBindings(originalChild(censorCardKeys(bindings, 0), options));
+    guardChildBindings(
+      realChild.call(logger, censorCardKeys(bindings, 0), options),
+      realChild,
+    );
   logger.child = guarded as unknown as Logger["child"];
   return logger;
+}
+
+function guardLogger(logger: Logger): Logger {
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- always invoked via .call(instance)
+  return guardChildBindings(logger, logger.child);
 }
 
 export function createLogger(
@@ -79,11 +94,11 @@ export function createLogger(
         censorCardKeys(bindings, 0),
     },
   };
-  if (destination) return guardChildBindings(pino(options, destination));
+  if (destination) return guardLogger(pino(options, destination));
   if (config.nodeEnv === "development") {
-    return guardChildBindings(
+    return guardLogger(
       pino({ ...options, transport: { target: "pino-pretty" } }),
     );
   }
-  return guardChildBindings(pino(options));
+  return guardLogger(pino(options));
 }

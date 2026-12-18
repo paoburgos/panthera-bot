@@ -131,5 +131,32 @@ describe("createLogger", () => {
         nested: { cardCvv: "123" },
       });
     });
+
+    it("keeps outer bindings for nested children", () => {
+      const ctx = setup();
+      ctx.logger.child({ a: 1 }).child({ b: 2 }).info("x");
+      const line = JSON.parse(ctx.raw()) as Record<string, unknown>;
+      expect(line["a"]).toBe(1);
+      expect(line["b"]).toBe(2);
+    });
+
+    it("keeps an intermediate child level", () => {
+      const ctx = setup();
+      const nested = ctx.logger
+        .child({ a: 1 }, { level: "warn" })
+        .child({ b: 2 });
+      nested.info("x");
+      expect(ctx.raw()).toBe("");
+      nested.warn("y");
+      expect(ctx.raw()).toContain('"msg":"y"');
+    });
+
+    it("redacts card bindings of nested children", () => {
+      const ctx = setup();
+      ctx.logger.child({ a: 1 }).child({ cardQ: "4111" }).info("x");
+      const line = JSON.parse(ctx.raw()) as Record<string, unknown>;
+      expect(line["cardQ"]).toBe("[Redacted]");
+      expect(ctx.raw()).not.toContain("4111");
+    });
   });
 });
