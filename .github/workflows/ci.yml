@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# Least privilege: the workflow only needs to read the repository.
+permissions:
+  contents: read
+
+# Cancel superseded runs for the same ref.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      # Corepack installs the pnpm version pinned in `packageManager`.
+      - run: corepack enable
+
+      - run: pnpm install --frozen-lockfile
+
+      # Runs format:check, lint, typecheck and test (build:deps runs first).
+      - run: pnpm check
+
+      - run: pnpm build
+
+      - run: pnpm audit --prod --audit-level=high
+
+  # A separate job so pushed commits are scanned even when `check` fails or
+  # is cancelled.
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Job-level permissions replace the top-level ones, so contents is restated.
+    permissions:
+      contents: read
+      # Only for gitleaks-action, which lists PR commits on pull_request runs.
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history so gitleaks can scan every commit.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          # Required by gitleaks-action to scan pull requests.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,36 @@
+{
+  "name": "panthera-bot",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "build:deps": "pnpm -r --filter \"./packages/*\" --filter @panthera/server build",
+    "predev": "pnpm build:deps",
+    "prelint": "pnpm build:deps",
+    "pretypecheck": "pnpm build:deps",
+    "pretest": "pnpm build:deps",
+    "dev": "pnpm -r --parallel --filter \"./packages/*\" --filter \"./apps/*\" dev",
+    "build": "pnpm -r build",
+    "typecheck": "tsc -b",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.2.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-react-refresh": "0.5.8",
+    "globals": "17.15.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
+    "vitest": "5.1.2"
+  }
+}

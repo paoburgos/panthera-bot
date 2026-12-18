@@ -1,0 +1,15 @@
+{
+  // Node-side tool configs (Vite, Vitest).
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    // Referenced projects cannot disable emit; emit declarations into the
+    // cache dir purely so `tsc -b` typechecks these files.
+    "emitDeclarationOnly": true,
+    "outDir": "./node_modules/.cache/tsc-node",
+    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.node.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": ["vite.config.ts", "vitest.config.ts"]
+}

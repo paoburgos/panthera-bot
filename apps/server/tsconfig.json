@@ -1,0 +1,15 @@
+{
+  // Typecheck + lint config: includes tests so typescript-eslint's
+  // projectService (which looks for tsconfig.json) type-checks them too.
+  // Emits nothing; the build output comes from tsconfig.build.json.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "rootDir": "src",
+    "noEmit": true,
+    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": ["src"]
+}

@@ -1,0 +1,18 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Fail installs when a dependency's engines don't match (pnpm 12 ignores
+# engine-strict in .npmrc).
+engineStrict: true
+
+# Pin exact versions on `pnpm add` (pnpm 12 ignores save-exact in .npmrc).
+saveExact: true
+
+# Refuse versions published less than 1 day ago (minutes).
+minimumReleaseAge: 1440
+
+# Dependency install scripts are blocked by default; esbuild is the only
+# exception (its postinstall is needed by Vite/tsx).
+allowBuilds:
+  esbuild: true
