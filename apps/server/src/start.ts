@@ -33,32 +33,83 @@ export function startServer(opts: StartOptions): {
     },
   ) as Server;
 
-  // Listen failures (e.g. EADDRINUSE) surface as an "error" event.
+  // Exit at most once, whichever path (listen failure, close, timeout,
+  // forced) gets there first.
+  let exited = false;
+  const exitOnce = (code: number): void => {
+    if (exited) return;
+    exited = true;
+    exit(code);
+  };
+
+  // Before "listening", an "error" event is a listen failure (e.g.
+  // EADDRINUSE); later errors are logged without being mislabeled.
+  let listened = false;
+  server.once("listening", () => {
+    listened = true;
+  });
   server.on("error", (err: NodeJS.ErrnoException) => {
+    if (listened) {
+      logger.error({ err }, "Server error");
+      return;
+    }
     logger.fatal(
       { code: err.code },
       `Failed to listen on ${config.host}:${String(config.port)}: ${err.message}`,
     );
-    exit(1);
+    exitOnce(1);
   });
 
-  let shuttingDown: Promise<void> | undefined;
+  let state: "running" | "stopping" | "stopped" = "running";
+  let stopped: Promise<void> = Promise.resolve();
+
+  // A connection that finishes its last request after close() stays open as
+  // idle keep-alive until the client gives up; close it once it is idle.
+  server.on("request", (_req, res) => {
+    res.once("finish", () => {
+      if (state !== "stopping") return;
+      setImmediate(() => {
+        server.closeIdleConnections();
+      });
+    });
+  });
+
+  /**
+   * Stops accepting connections and exits 0 once in-flight requests finish,
+   * or 1 after the timeout. A second call while stopping forces exit 1; calls
+   * after shutdown completed are no-ops.
+   */
   const shutdown = (signal: string): Promise<void> => {
-    shuttingDown ??= new Promise<void>((resolve) => {
-      logger.info({ signal }, "Shutting down");
+    if (state === "stopped") return stopped;
+    if (state === "stopping") {
+      logger.warn({ signal }, "Second signal during shutdown; forcing exit");
+      server.closeAllConnections();
+      exitOnce(1);
+      return stopped;
+    }
+    state = "stopping";
+    logger.info({ signal }, "Shutting down");
+    stopped = new Promise<void>((resolve) => {
+      const finish = (code: number): void => {
+        clearTimeout(timer);
+        state = "stopped";
+        exitOnce(code);
+        resolve();
+      };
       const timer = setTimeout(() => {
         logger.error("Shutdown timed out; forcing exit");
-        exit(1);
-        resolve();
+        server.closeAllConnections();
+        finish(1);
       }, timeoutMs);
+      // The timer alone must not keep the process alive.
+      timer.unref();
+      // Node closes idle keep-alive connections itself; active requests are
+      // allowed to finish.
       server.close(() => {
-        clearTimeout(timer);
-        exit(0);
-        resolve();
+        finish(0);
       });
-      server.closeAllConnections();
     });
-    return shuttingDown;
+    return stopped;
   };
 
   return { server, shutdown };
