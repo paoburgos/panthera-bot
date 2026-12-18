@@ -56,6 +56,8 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       "react-refresh/only-export-components": [
         "error",
+        // Vite's Fast Refresh handles exported primitive constants (e.g.
+        // `export const PAGE_SIZE = 20`) beside components, so allow them.
         { allowConstantExport: true },
       ],
     },

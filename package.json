@@ -12,7 +12,7 @@
     "prelint": "pnpm build:deps",
     "pretypecheck": "pnpm build:deps",
     "pretest": "pnpm build:deps",
-    "dev": "pnpm -r --parallel --filter \"./apps/*\" dev",
+    "dev": "pnpm -r --parallel --filter \"./packages/*\" --filter \"./apps/*\" dev",
     "build": "pnpm -r build",
     "typecheck": "tsc -b",
     "lint": "eslint . --max-warnings 0",
