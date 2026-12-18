@@ -54,7 +54,10 @@ describe("app", () => {
     const { app } = setup();
     const res = await app.request("/api/nope");
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: "not_found" });
+    expect(await res.json()).toEqual({
+      error: "not_found",
+      requestId: res.headers.get("x-request-id"),
+    });
   });
 
   it("413 for oversized body", async () => {
@@ -65,7 +68,10 @@ describe("app", () => {
       body: "x".repeat(200_000),
     });
     expect(res.status).toBe(413);
-    expect(await res.json()).toEqual({ error: "payload_too_large" });
+    expect(await res.json()).toEqual({
+      error: "payload_too_large",
+      requestId: res.headers.get("x-request-id"),
+    });
   });
 
   it("no CORS headers", async () => {

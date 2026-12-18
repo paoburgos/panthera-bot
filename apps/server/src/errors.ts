@@ -3,8 +3,13 @@ import type { Context, ErrorHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { Logger } from "./logger.js";
 
+export function requestIdOf(c: Context): string | undefined {
+  const id: unknown = c.get("requestId");
+  return typeof id === "string" ? id : undefined;
+}
+
 export function notFoundHandler(c: Context): Response {
-  return c.json({ error: "not_found" }, 404);
+  return c.json({ error: "not_found", requestId: requestIdOf(c) }, 404);
 }
 
 function snakeCase(text: string): string {
@@ -13,11 +18,6 @@ function snakeCase(text: string): string {
     .replace(/['’]/g, "")
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
-}
-
-function requestIdOf(c: Context): string | undefined {
-  const id: unknown = c.get("requestId");
-  return typeof id === "string" ? id : undefined;
 }
 
 /**

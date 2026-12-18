@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
-import { createErrorHandler, notFoundHandler } from "./errors.js";
+import { createErrorHandler, notFoundHandler, requestIdOf } from "./errors.js";
 import type { Logger } from "./logger.js";
 import { createHealthRoutes } from "./routes/health.js";
 
@@ -40,7 +40,11 @@ export function createApp(deps: AppDeps) {
     .use(
       bodyLimit({
         maxSize: MAX_BODY_BYTES,
-        onError: (c) => c.json({ error: "payload_too_large" }, 413),
+        onError: (c) =>
+          c.json(
+            { error: "payload_too_large", requestId: requestIdOf(c) },
+            413,
+          ),
       }),
     )
     .route(
