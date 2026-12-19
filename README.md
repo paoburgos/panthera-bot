@@ -2,20 +2,80 @@
 
 An automated restock monitor and checkout bot. Panthera watches product pages across supported retailers and buys an item as soon as it comes back in stock, using your saved account, shipping, and payment details.
 
-> **Status:** Early development. The monorepo skeleton (a Hono server and a Vite dashboard showing server health) is in place; no monitoring or checkout yet. The tech stack is chosen (see [Tech Stack](#tech-stack)), and this document lays out the goals, features and roadmap.
+> **Status:** Early development. The monorepo skeleton is in place: a Hono API server and a React dashboard that shows the server's live health. Monitoring and checkout are not built yet (see [Roadmap](#roadmap)).
 
 ---
 
-## Getting Started
+## Running the Project
+
+### Prerequisites
+
+- **Node.js 24** (the repo requires `>=24 <25`; a `.node-version` file is included for version managers like fnm, nvm or Volta).
+- **pnpm 12.29.0**, provided by **Corepack**, which ships with Node. You don't need to install pnpm globally.
+
+### First-time setup
 
 ```sh
-corepack enable
-pnpm install
-cp .env.example .env
+corepack enable            # lets Node provide the pinned pnpm version
+pnpm install               # installs all workspace dependencies
+cp .env.example .env       # optional: local settings (see Configuration)
+```
+
+### Start in development
+
+```sh
 pnpm dev
 ```
 
-The server listens on `127.0.0.1:8787` and the dashboard on `http://127.0.0.1:5173`. The root `.env` is read by the server and by the dashboard's dev proxy, so changing `PORT` there moves both; variables already set in your shell take precedence. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
+This builds the shared packages once, then runs everything in watch mode:
+
+| What      | URL                              | Notes                                        |
+| --------- | -------------------------------- | -------------------------------------------- |
+| Dashboard | http://127.0.0.1:5173            | Vite dev server with hot reload              |
+| API       | http://127.0.0.1:8787/api        | Hono server, restarts on file changes        |
+| Health    | http://127.0.0.1:8787/api/health | Returns `{ status, version, uptimeSeconds }` |
+
+The dashboard calls the API through Vite's `/api` proxy, so both run on the same origin and no CORS is needed. Stop everything with `Ctrl+C`. The server finishes in-flight requests before exiting; press `Ctrl+C` again to force it.
+
+### Run a production build
+
+```sh
+pnpm build                                 # compiles every package and the dashboard
+pnpm --filter @panthera/server start       # runs the compiled server with NODE_ENV=production
+```
+
+The built dashboard is written to `apps/web/dist/`. Serving it from the server is planned for a later phase.
+
+### Configuration
+
+Settings are read from environment variables. The server and the dashboard's dev proxy also load the repo-root `.env` file if it exists. Variables already set in your shell take precedence over `.env`.
+
+| Variable    | Default       | Meaning                                                                                                                          |
+| ----------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `HOST`      | `127.0.0.1`   | Interface the server binds to. Keep loopback; anything else logs a warning, because the bot becomes reachable from your network. |
+| `PORT`      | `8787`        | Server port. The dashboard proxy follows it automatically.                                                                       |
+| `LOG_LEVEL` | `info`        | `fatal`, `error`, `warn`, `info`, `debug` or `trace`.                                                                            |
+| `NODE_ENV`  | `development` | `development` (pretty logs), `production` (JSON logs) or `test`.                                                                 |
+
+Invalid values stop the server at startup with a message naming the bad variable.
+
+### Common commands
+
+Run these from the repo root:
+
+| Command          | What it does                                                                   |
+| ---------------- | ------------------------------------------------------------------------------ |
+| `pnpm dev`       | Start the server, dashboard and package watchers                               |
+| `pnpm build`     | Build every package and app                                                    |
+| `pnpm test`      | Run all tests (Vitest)                                                         |
+| `pnpm lint`      | ESLint with zero warnings allowed                                              |
+| `pnpm typecheck` | TypeScript project-wide type check                                             |
+| `pnpm format`    | Format all files with Prettier                                                 |
+| `pnpm check`     | Format check, lint, type check and tests. CI runs this; run it before pushing. |
+
+To work on one package, use pnpm's filter, for example `pnpm --filter @panthera/server test` or `pnpm --filter @panthera/web dev`.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for branch naming, commit conventions and coding standards.
 
 ---
 
@@ -66,7 +126,38 @@ The list will grow as the adapter system matures.
 
 ## Tech Stack
 
-The whole project is **TypeScript**: backend, frontend and shared types.
+The whole project is **TypeScript** (ESM only, strict mode): backend, frontend and shared types.
+
+### In use today
+
+Exact versions are pinned in each `package.json` and the lockfile.
+
+| Area            | Technology                                                                  | Version        |
+| --------------- | --------------------------------------------------------------------------- | -------------- |
+| Runtime         | Node.js                                                                     | 24 LTS         |
+| Package manager | pnpm workspaces (via Corepack)                                              | 12.29.0        |
+| Language        | TypeScript                                                                  | 6.0.3          |
+| API server      | Hono on `@hono/node-server`                                                 | 5.0.3 / 2.1.13 |
+| Validation      | Zod (schemas shared between server and dashboard)                           | 4.6.7          |
+| Logging         | pino (JSON, with secret redaction), pino-pretty in dev                      | 10.4.0         |
+| Dashboard       | React + Vite                                                                | 19.3 / 8.4     |
+| Routing         | TanStack Router (file-based)                                                | 1.171          |
+| Data fetching   | TanStack Query + Hono's typed client (`hc`)                                 | 5.108          |
+| Styling         | Tailwind CSS + shadcn/ui base setup (no components yet)                     | 4.3            |
+| Tests           | Vitest, Testing Library, jsdom                                              | 5.1            |
+| Lint and format | ESLint (typescript-eslint, type-aware strict rules) + Prettier              | 10.17 / 3.10   |
+| CI              | GitHub Actions (SHA-pinned), gitleaks secret scan, `pnpm audit`, Dependabot | n/a            |
+
+### Security defaults
+
+- The server listens on `127.0.0.1` only, with no CORS. Security headers and a 100 KB request size limit apply to every response.
+- Error responses never include stack traces or internal messages. Each one carries a request ID that matches the server log.
+- Logs redact passwords, tokens, cookies, authorization headers and any field with "card" in its name.
+- Supply chain: exact version pins, newly published packages held back for 1 day (`minimumReleaseAge`), dependency install scripts blocked except `esbuild`, and installs fail on a wrong Node version. These settings live in `pnpm-workspace.yaml`.
+
+### Planned additions
+
+These come in later phases (see the tables below for why each was chosen): Playwright, SQLite + Drizzle ORM, p-queue, Server-Sent Events or WebSocket, OS keychain or master-password encryption for secrets, TanStack Table, Recharts, and later Tauri for a desktop app.
 
 ### Why TypeScript and not Rust?
 
@@ -78,7 +169,7 @@ Most of a restock bot's time goes to network round-trips, retailer queues and br
 
 If a heavy part shows up later (for example, watching thousands of products), we can move just the monitor into a small Rust or Go service.
 
-### Backend
+### Full backend plan
 
 | Concern              | Choice                                               | Notes                                                                |
 | -------------------- | ---------------------------------------------------- | -------------------------------------------------------------------- |
@@ -92,7 +183,7 @@ If a heavy part shows up later (for example, watching thousands of products), we
 | Validation and types | Zod                                                  | Schemas in a shared package used by backend and frontend             |
 | Secrets              | OS keychain (`keytar`) or master-password encryption | Credentials are never stored in plain text                           |
 
-### Frontend
+### Full frontend plan
 
 | Concern       | Choice                   | Notes                                                          |
 | ------------- | ------------------------ | -------------------------------------------------------------- |
@@ -115,12 +206,17 @@ A pnpm workspace monorepo:
 
 ```
 apps/
-  server/       # API, scheduler, monitors, checkout
-  web/          # dashboard
+  server/       # @panthera/server: Hono API (today: config, logger, health route, startup/shutdown)
+                #   later: scheduler, monitors, checkout
+  web/          # @panthera/web: React dashboard (today: live server status)
 packages/
-  shared/       # Zod schemas, shared types
-  sites/        # one module per retailer (pokemon-center, amazon, ...)
+  shared/       # @panthera/shared: Zod schemas and types shared by server and dashboard
+  sites/        # @panthera/sites: retailer adapter interface and registry (no adapters yet)
+docs/
+  superpowers/  # design specs and implementation plans
 ```
+
+The packages compile to `dist/` and the apps import them from there. `pnpm dev`, `lint`, `typecheck` and `test` build them first automatically.
 
 ## Features
 
@@ -158,7 +254,7 @@ packages/
 
 ## Roadmap
 
-### Phase 0: Foundations
+### Phase 0: Foundations (skeleton done)
 
 - Set up the pnpm monorepo (`apps/server`, `apps/web`, `packages/shared`, `packages/sites`)
 - Set up linting, formatting, testing, and CI
