@@ -252,6 +252,163 @@ The packages compile to `dist/` and the apps import them from there. `pnpm dev`,
 - Multiple profiles (shipping and payment combinations).
 - Import and export of tasks and settings for backups.
 
+## Phase 1 Design: Restock Monitor (Draft)
+
+> **Status:** Draft for discussion. Nothing here is built yet. Items marked **(proposed)** are suggestions waiting for a decision; the [open questions](#phase-1-open-questions) at the end need an answer before implementation starts.
+
+### Goal
+
+Watch Pokémon Center product pages and tell you within seconds when an item comes back in stock. Phase 1 only **detects and alerts**. It never logs in, adds to cart or buys anything. The point is to prove detection is fast and accurate before any money is involved.
+
+### Scope
+
+**In scope**
+
+- One retailer: Pokémon Center (US site **(proposed)**).
+- Add, pause, resume and remove watched products from the dashboard by pasting a product URL.
+- Periodic stock checks with safe rate limits.
+- An alert when a product changes from out of stock to in stock: Discord webhook, plus a live update in the dashboard.
+- A history of checks and stock changes per product.
+- Watches survive a restart.
+
+**Out of scope (later phases)**
+
+- Logging in, carts, checkout, payment.
+- Other retailers.
+- Scheduled drops (starting at a known release time).
+- Email, SMS or push notifications.
+- Running on a server; Phase 1 runs on your machine like the skeleton.
+
+**Never**
+
+- Bypassing CAPTCHAs, queues or bot protection. If Pokémon Center shows a challenge or blocks requests, the monitor backs off, pauses that site and tells you.
+
+### How it works
+
+```
+Dashboard ──(add URL)──▶ API ──▶ Watch store (SQLite)
+                                      │
+                    Scheduler ◀───────┘   picks the next due watch
+                        │
+                        ▼
+          Pokémon Center adapter: checkStock(product)
+                        │
+                        ▼
+          Change detector: out of stock → in stock?
+              │                         │
+              ▼                         ▼
+    Check history (SQLite)     Notifier: Discord + dashboard (SSE)
+```
+
+1. **You add a product** by pasting its URL. The server asks the site registry which adapter matches, fetches the product once to get its name, image and current status, and saves the watch.
+2. **The scheduler** wakes each watch on its interval, with a little random jitter so checks don't line up. A per-site limiter caps how fast we hit Pokémon Center no matter how many products are watched.
+3. **The adapter** fetches the product and returns `in stock` (with price) or `out of stock`, or an error such as "blocked" or "page changed".
+4. **The change detector** compares the result with the last known status. Only a change from out of stock to in stock triggers an alert. A product must be seen out of stock first, so adding an in-stock item doesn't fire an alert.
+5. **The notifier** posts to Discord and pushes the change to any open dashboard.
+
+### Detecting stock (proposed)
+
+How Pokémon Center exposes stock isn't confirmed yet, so the first step is a **short throwaway spike** to find out. The order of preference:
+
+1. **Plain HTTP request** (`fetch`) for the product page or the data it loads, then read availability from structured data in the response. This is the fastest and lightest option.
+2. **Real browser (Playwright)** only if the data isn't available without running the page's JavaScript. It's slower and heavier, so it would be the fallback, not the default.
+
+The spike saves real responses (in stock, out of stock, unavailable product) as test fixtures, so the parser can be tested without network access.
+
+### Check frequency and rate limits (proposed)
+
+These are starting values to tune after the spike:
+
+| Setting                       | Proposed value                                               | Why                                            |
+| ----------------------------- | ------------------------------------------------------------ | ---------------------------------------------- |
+| Default interval per product  | 60 seconds                                                   | Detection within about a minute                |
+| Minimum interval              | 20 seconds                                                   | Protects the account and IP from being flagged |
+| Jitter                        | ±20% of the interval                                         | Avoids a fixed, robotic pattern of requests    |
+| Site-wide cap                 | 1 request every 3 seconds                                    | Holds no matter how many products are watched  |
+| Concurrent checks             | 2 per site                                                   | Keeps load low                                 |
+| On HTTP 429 / 403 / challenge | Back off exponentially, up to 15 minutes, and show a warning | Stops hammering the site, tells you why        |
+| Request timeout               | 10 seconds                                                   | A slow check never blocks the queue            |
+
+### Data model (proposed)
+
+Stored in a local SQLite file through Drizzle ORM. Times are stored in UTC, prices in whole cents.
+
+| Table          | Holds                                                                                   |
+| -------------- | --------------------------------------------------------------------------------------- |
+| `watches`      | Product URL, site, name, image, interval, paused flag, last status, last checked time   |
+| `stock_checks` | One row per check: watch, time, result (in stock, out of stock, error), price, duration |
+| `stock_events` | Status changes only (out → in, in → out), plus whether the alert was sent               |
+
+`stock_checks` grows quickly (about 1,440 rows per product per day at 60 s), so old rows are pruned after **7 days (proposed)**. `stock_events` are kept.
+
+### API (proposed)
+
+All routes stay under `/api` on the local-only server.
+
+| Method and route               | Purpose                                    |
+| ------------------------------ | ------------------------------------------ |
+| `GET /api/watches`             | List watches with their current status     |
+| `POST /api/watches`            | Add a watch from a product URL             |
+| `PATCH /api/watches/:id`       | Change interval, pause or resume           |
+| `DELETE /api/watches/:id`      | Remove a watch                             |
+| `GET /api/watches/:id/events`  | Stock change history                       |
+| `POST /api/watches/:id/check`  | Run a check now                            |
+| `GET /api/stream`              | Server-Sent Events: live status changes    |
+| `POST /api/notifications/test` | Send a test message to the Discord webhook |
+
+Request and response bodies are Zod schemas in `@panthera/shared`, so the dashboard and server share them.
+
+### Dashboard (proposed)
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│ Panthera Bot                               ● Server online   │
+├─────────────────────────────────────────────────────────────┤
+│ [ Paste a Pokémon Center product URL...        ] [ Watch ]  │
+├─────────────────────────────────────────────────────────────┤
+│ Product              Status        Price   Last check  Every│
+│ Pikachu ETB          ● In stock    $49.99  12s ago     60s  │
+│ Charizard Plush      ○ Out of stock  —     40s ago     60s  │
+│ Mew Booster Box      ⚠ Backing off   —     3m ago      60s  │
+└─────────────────────────────────────────────────────────────┘
+```
+
+- The watchlist updates live over SSE.
+- Each row opens a detail view with the stock change history.
+- A banner appears when the site is backing off or blocked.
+
+### Code changes (proposed)
+
+- **`packages/sites`:** split the adapter contract so a retailer can support stock checks before checkout exists, for example a `StockChecker` interface (`matchesUrl`, `describeProduct`, `checkStock`) that the full checkout adapter extends later. Add the Pokémon Center stock checker with fixture-based parser tests.
+- **`apps/server`:** add the database layer, scheduler, change detector, notifier, watch routes and SSE stream.
+- **`packages/shared`:** add watch, check and event schemas.
+- **`apps/web`:** add the watchlist page, add-URL form and detail view.
+
+### Security and reliability
+
+- **Discord webhook URL is a secret.** It lives in `.env` (`DISCORD_WEBHOOK_URL`), never in the database, and is added to the log redaction list.
+- **Server stays local-only.** Phase 1 still has no login, which is acceptable because nothing can buy anything. Before Phase 2 adds checkout, three items deferred from the skeleton must be done: an API login, log redaction for nested fields (such as `req.body.password`), and logging plus request IDs for `HTTPException` errors.
+- **Never alert twice for one restock.** An event is recorded before the alert is sent, and the alert is retried if Discord fails.
+- **A crash or restart loses nothing.** Watches and history are in SQLite, and the scheduler resumes from the stored last-check times.
+- **No live network in tests or CI.** Adapters are tested against saved fixtures; the scheduler is tested with fake timers.
+
+### Done when
+
+- You can add a real Pokémon Center product URL and see its live status in the dashboard.
+- A product going from out of stock to in stock produces exactly one Discord alert, within the check interval plus a few seconds.
+- No alert fires for products that were in stock when added, or for errors.
+- Being blocked or rate-limited produces a visible warning and a back-off, not a stream of failed requests.
+- Watches and history survive a restart.
+- `pnpm check` and CI pass.
+
+### Phase 1 open questions
+
+1. **How fast does detection need to be?** 60 seconds is the proposed default. Faster means more requests and a higher chance of being flagged.
+2. **Which Pokémon Center region?** US only, or others too?
+3. **Discord only for alerts?** Or also a desktop notification on your Mac?
+4. **What kinds of products?** Single items only, or also items with sizes or variants that stock separately?
+5. **How long to keep check history?** 7 days is proposed.
+
 ## Roadmap
 
 ### Phase 0: Foundations (skeleton done)
@@ -265,6 +422,7 @@ The packages compile to `dist/` and the apps import them from there. `pnpm dev`,
 - Stock monitoring for one retailer (likely Pokémon Center)
 - Discord/desktop notifications when an item restocks
 - No purchasing yet. Validate detection speed and accuracy first
+- Design: see [Phase 1 Design: Restock Monitor](#phase-1-design-restock-monitor-draft)
 
 ### Phase 2: Checkout MVP
 
