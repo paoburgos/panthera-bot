@@ -254,7 +254,7 @@ The packages compile to `dist/` and the apps import them from there. `pnpm dev`,
 
 ## Phase 1 Design: Restock Monitor (Draft)
 
-> **Status:** Draft for discussion. Nothing here is built yet. Items marked **(proposed)** are suggestions waiting for a decision; the [open questions](#phase-1-open-questions) at the end need an answer before implementation starts.
+> **Status:** Draft for review. Nothing here is built yet. The owner's decisions are listed in [Phase 1 decisions](#phase-1-decisions). Items marked **(proposed)** are starting values to confirm or tune, mostly after the stock-check spike.
 
 ### Goal
 
@@ -264,11 +264,12 @@ Watch Pokémon Center product pages and tell you within seconds when an item com
 
 **In scope**
 
-- One retailer: Pokémon Center (US site **(proposed)**).
+- One retailer: Pokémon Center, US site only (pokemoncenter.com).
 - Add, pause, resume and remove watched products from the dashboard by pasting a product URL.
+- **Variants:** for products sold in sizes or other options that stock separately (plush sizes, apparel), choose which variants to watch. Each watched variant has its own stock status and alerts. Single items work the same way, with one variant.
 - Periodic stock checks with safe rate limits.
-- An alert when a product changes from out of stock to in stock: Discord webhook, plus a live update in the dashboard.
-- A history of checks and stock changes per product.
+- An alert when a watched variant changes from out of stock to in stock: a Discord message, a macOS desktop notification, and a live update in the dashboard.
+- A history of checks and stock changes per product and variant.
 - Watches survive a restart.
 
 **Out of scope (later phases)**
@@ -286,25 +287,31 @@ Watch Pokémon Center product pages and tell you within seconds when an item com
 ### How it works
 
 ```
-Dashboard ──(add URL)──▶ API ──▶ Watch store (SQLite)
+Dashboard ──(add URL, pick variants)──▶ API ──▶ Watch store (SQLite)
+                                                    │
+                                  Scheduler ◀───────┘   picks the next due product
                                       │
-                    Scheduler ◀───────┘   picks the next due watch
-                        │
-                        ▼
-          Pokémon Center adapter: checkStock(product)
-                        │
-                        ▼
-          Change detector: out of stock → in stock?
-              │                         │
-              ▼                         ▼
-    Check history (SQLite)     Notifier: Discord + dashboard (SSE)
+                                      ▼
+                Pokémon Center adapter: checkStock(product)
+                      (one request → status of every variant)
+                                      │
+                                      ▼
+                Change detector, per watched variant: out of stock → in stock?
+                      │                         │
+                      ▼                         ▼
+            Check history (SQLite)     Notifier: Discord + macOS + dashboard (SSE)
 ```
 
-1. **You add a product** by pasting its URL. The server asks the site registry which adapter matches, fetches the product once to get its name, image and current status, and saves the watch.
-2. **The scheduler** wakes each watch on its interval, with a little random jitter so checks don't line up. A per-site limiter caps how fast we hit Pokémon Center no matter how many products are watched.
-3. **The adapter** fetches the product and returns `in stock` (with price) or `out of stock`, or an error such as "blocked" or "page changed".
-4. **The change detector** compares the result with the last known status. Only a change from out of stock to in stock triggers an alert. A product must be seen out of stock first, so adding an in-stock item doesn't fire an alert.
-5. **The notifier** posts to Discord and pushes the change to any open dashboard.
+1. **You add a product** by pasting its URL. The server asks the site registry which adapter matches and fetches the product once to show a preview: name, image and each variant with its current stock and price. You tick the variants to watch (all of them by default) and save. A product without options has a single variant, so the flow is the same.
+2. **The scheduler** wakes each product on its interval, with a little random jitter so checks don't line up. A per-site limiter caps how fast we hit Pokémon Center no matter how many products are watched.
+3. **The adapter** fetches the product **once** and returns the status of every variant: `in stock` (with price) or `out of stock`, or an error for the whole product such as "blocked" or "page changed". Watching five sizes of one plush costs the same single request as watching one.
+4. **The change detector** compares each watched variant with its last known status. Only a change from out of stock to in stock triggers an alert, one per variant. A variant must be seen out of stock first, so adding an in-stock item doesn't fire an alert. Variants that appear or disappear on the retailer's side are flagged in the dashboard rather than silently dropped.
+5. **The notifier** sends the alert to every enabled channel at once, naming the product and variant (for example "Snorlax Plush, Large"):
+   - **Discord:** a message through a webhook, so it reaches your phone too.
+   - **macOS desktop notification:** shown by the Mac the server runs on, through the built-in `osascript` tool (no extra dependency). On by default on macOS, and it can be turned off with `DESKTOP_NOTIFICATIONS=false`.
+   - **Dashboard:** a live update to any open dashboard over SSE.
+
+   Each channel is independent: if Discord is down, the desktop notification still shows, and the failed Discord alert is retried.
 
 ### Detecting stock (proposed)
 
@@ -313,48 +320,62 @@ How Pokémon Center exposes stock isn't confirmed yet, so the first step is a **
 1. **Plain HTTP request** (`fetch`) for the product page or the data it loads, then read availability from structured data in the response. This is the fastest and lightest option.
 2. **Real browser (Playwright)** only if the data isn't available without running the page's JavaScript. It's slower and heavier, so it would be the fallback, not the default.
 
-The spike saves real responses (in stock, out of stock, unavailable product) as test fixtures, so the parser can be tested without network access.
+The spike also confirms how variants appear in the data, ideally with a stock flag per variant in the same response. It saves real responses (in stock, out of stock, a product with variants where only some are in stock, an unavailable product) as test fixtures, so the parser can be tested without network access.
 
 ### Check frequency and rate limits (proposed)
 
+**Decision:** aim for the fastest detection that is still safe from **one home IP address**, without proxies. Commercial bots get second-level checks mainly by spreading requests across many proxy IPs, which is exactly what retailer bot protection is built to stop. Panthera won't rotate proxies or try to slip past rate limits, so its speed comes from efficient checks instead (see below).
+
 These are starting values to tune after the spike:
 
-| Setting                       | Proposed value                                               | Why                                            |
-| ----------------------------- | ------------------------------------------------------------ | ---------------------------------------------- |
-| Default interval per product  | 60 seconds                                                   | Detection within about a minute                |
-| Minimum interval              | 20 seconds                                                   | Protects the account and IP from being flagged |
-| Jitter                        | ±20% of the interval                                         | Avoids a fixed, robotic pattern of requests    |
-| Site-wide cap                 | 1 request every 3 seconds                                    | Holds no matter how many products are watched  |
-| Concurrent checks             | 2 per site                                                   | Keeps load low                                 |
-| On HTTP 429 / 403 / challenge | Back off exponentially, up to 15 minutes, and show a warning | Stops hammering the site, tells you why        |
-| Request timeout               | 10 seconds                                                   | A slow check never blocks the queue            |
+| Setting                       | Proposed value                                               | Why                                                    |
+| ----------------------------- | ------------------------------------------------------------ | ------------------------------------------------------ |
+| Default interval per product  | 15 seconds                                                   | Detection within about 15–20 seconds                   |
+| Minimum interval              | 10 seconds                                                   | Lower than this risks the account and IP being flagged |
+| Jitter                        | ±20% of the interval                                         | Avoids a fixed, robotic pattern of requests            |
+| Site-wide cap                 | 1 request every 2 seconds                                    | Holds no matter how many products are watched          |
+| Concurrent checks             | 2 per site                                                   | Keeps load low                                         |
+| On HTTP 429 / 403 / challenge | Back off exponentially, up to 15 minutes, and show a warning | Stops hammering the site, tells you why                |
+| Request timeout               | 10 seconds                                                   | A slow check never blocks the queue                    |
+
+**The trade-off:** the site-wide cap means the 15-second interval holds for up to about 7 watched products (variants of the same product don't count extra, since one request covers them all). With more, each product is checked less often, and the dashboard shows the real interval each product is getting. Watching fewer, higher-priority products keeps detection fast.
+
+**How Panthera stays fast without more requests:**
+
+- **Lightweight checks.** Use the smallest response that contains stock data, found during the spike, instead of loading a full page or a browser.
+- **Warm connections.** The server keeps its connection to Pokémon Center open between checks, which saves the setup time on every request.
+- **Instant alerts.** The alert is sent the moment a change is detected, with no batching.
+- **Drop mode (later phase).** For a known release time, check faster for a short window around the drop, then return to normal. This gets the speed when it matters without constant high volume.
 
 ### Data model (proposed)
 
 Stored in a local SQLite file through Drizzle ORM. Times are stored in UTC, prices in whole cents.
 
-| Table          | Holds                                                                                   |
-| -------------- | --------------------------------------------------------------------------------------- |
-| `watches`      | Product URL, site, name, image, interval, paused flag, last status, last checked time   |
-| `stock_checks` | One row per check: watch, time, result (in stock, out of stock, error), price, duration |
-| `stock_events` | Status changes only (out → in, in → out), plus whether the alert was sent               |
+| Table          | Holds                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------- |
+| `products`     | Product URL, site, name, image, check interval, paused flag, last checked time, back-off state          |
+| `variants`     | Product, the retailer's variant ID, label (e.g. "Large"), watched flag, last status, last price         |
+| `stock_checks` | One row per product check: time, outcome (ok or error type), duration                                   |
+| `stock_events` | Status changes per variant (out → in, in → out, appeared, disappeared), plus whether the alert was sent |
 
-`stock_checks` grows quickly (about 1,440 rows per product per day at 60 s), so old rows are pruned after **7 days (proposed)**. `stock_events` are kept.
+The scheduler works on `products`; alerts and status work on `variants`. `stock_checks` grows quickly (about 5,760 rows per product per day at 15 s), so old rows are pruned after **7 days**. `stock_events` are kept.
 
 ### API (proposed)
 
 All routes stay under `/api` on the local-only server.
 
-| Method and route               | Purpose                                    |
-| ------------------------------ | ------------------------------------------ |
-| `GET /api/watches`             | List watches with their current status     |
-| `POST /api/watches`            | Add a watch from a product URL             |
-| `PATCH /api/watches/:id`       | Change interval, pause or resume           |
-| `DELETE /api/watches/:id`      | Remove a watch                             |
-| `GET /api/watches/:id/events`  | Stock change history                       |
-| `POST /api/watches/:id/check`  | Run a check now                            |
-| `GET /api/stream`              | Server-Sent Events: live status changes    |
-| `POST /api/notifications/test` | Send a test message to the Discord webhook |
+| Method and route               | Purpose                                                                     |
+| ------------------------------ | --------------------------------------------------------------------------- |
+| `POST /api/products/preview`   | Look up a product URL: name, image, variants and their stock. Saves nothing |
+| `POST /api/products`           | Start watching a product, with the chosen variant IDs                       |
+| `GET /api/products`            | List watched products and variants with their current status                |
+| `PATCH /api/products/:id`      | Change interval, pause or resume                                            |
+| `PATCH /api/variants/:id`      | Turn watching a single variant on or off                                    |
+| `DELETE /api/products/:id`     | Stop watching a product and its variants                                    |
+| `GET /api/products/:id/events` | Stock change history for the product's variants                             |
+| `POST /api/products/:id/check` | Run a check now                                                             |
+| `GET /api/stream`              | Server-Sent Events: live status changes                                     |
+| `POST /api/notifications/test` | Send a test alert to every enabled channel (Discord and desktop)            |
 
 Request and response bodies are Zod schemas in `@panthera/shared`, so the dashboard and server share them.
 
@@ -367,26 +388,45 @@ Request and response bodies are Zod schemas in `@panthera/shared`, so the dashbo
 │ [ Paste a Pokémon Center product URL...        ] [ Watch ]  │
 ├─────────────────────────────────────────────────────────────┤
 │ Product              Status        Price   Last check  Every│
-│ Pikachu ETB          ● In stock    $49.99  12s ago     60s  │
-│ Charizard Plush      ○ Out of stock  —     40s ago     60s  │
-│ Mew Booster Box      ⚠ Backing off   —     3m ago      60s  │
+│ Pikachu ETB          ● In stock    $49.99  12s ago     15s  │
+│ ▾ Snorlax Plush                            8s ago      15s  │
+│     Small            ● In stock    $24.99                   │
+│     Large            ○ Out of stock  —                      │
+│     Jumbo (not watched)                                     │
+│ Mew Booster Box      ⚠ Backing off   —     3m ago      15s  │
+└─────────────────────────────────────────────────────────────┘
+
+Adding a product with variants:
+┌─────────────────────────────────────────────────────────────┐
+│ Snorlax Plush                                    [ image ]  │
+│ [x] Small    ● In stock     $24.99                          │
+│ [x] Large    ○ Out of stock                                 │
+│ [ ] Jumbo    ○ Out of stock                                 │
+│                                            [ Watch 2 ]      │
 └─────────────────────────────────────────────────────────────┘
 ```
 
-- The watchlist updates live over SSE.
-- Each row opens a detail view with the stock change history.
+- The watchlist updates live over SSE. Products with variants expand to show each variant's status.
+- Each product opens a detail view with the stock change history of its variants, and lets you change which variants are watched.
 - A banner appears when the site is backing off or blocked.
 
 ### Code changes (proposed)
 
-- **`packages/sites`:** split the adapter contract so a retailer can support stock checks before checkout exists, for example a `StockChecker` interface (`matchesUrl`, `describeProduct`, `checkStock`) that the full checkout adapter extends later. Add the Pokémon Center stock checker with fixture-based parser tests.
+- **`packages/sites`:** split the adapter contract so a retailer can support stock checks before checkout exists, for example a `StockChecker` interface that the full checkout adapter extends later:
+  - `matchesUrl(url)`: does this adapter handle the URL?
+  - `describeProduct(url)`: name, image and the list of variants (ID and label).
+  - `checkStock(product)`: one request returning the status (and price) of every variant.
+
+  Add the Pokémon Center stock checker with fixture-based parser tests.
+
 - **`apps/server`:** add the database layer, scheduler, change detector, notifier, watch routes and SSE stream.
-- **`packages/shared`:** add watch, check and event schemas.
-- **`apps/web`:** add the watchlist page, add-URL form and detail view.
+- **`packages/shared`:** add product, variant, check and event schemas.
+- **`apps/web`:** add the watchlist page, the add-URL form with variant picker, and the detail view.
 
 ### Security and reliability
 
 - **Discord webhook URL is a secret.** It lives in `.env` (`DISCORD_WEBHOOK_URL`), never in the database, and is added to the log redaction list.
+- **Retailer text is untrusted.** Product and variant names come from Pokémon Center's pages, so the desktop notifier never builds a shell command or script from them. It runs `osascript` with `execFile` (no shell) and passes the title and message as separate arguments that the script only reads, so a crafted product name can't run commands. Discord messages disable mentions, so a name containing `@everyone` can't ping anyone.
 - **Server stays local-only.** Phase 1 still has no login, which is acceptable because nothing can buy anything. Before Phase 2 adds checkout, three items deferred from the skeleton must be done: an API login, log redaction for nested fields (such as `req.body.password`), and logging plus request IDs for `HTTPException` errors.
 - **Never alert twice for one restock.** An event is recorded before the alert is sent, and the alert is retried if Discord fails.
 - **A crash or restart loses nothing.** Watches and history are in SQLite, and the scheduler resumes from the stored last-check times.
@@ -395,19 +435,23 @@ Request and response bodies are Zod schemas in `@panthera/shared`, so the dashbo
 ### Done when
 
 - You can add a real Pokémon Center product URL and see its live status in the dashboard.
-- A product going from out of stock to in stock produces exactly one Discord alert, within the check interval plus a few seconds.
-- No alert fires for products that were in stock when added, or for errors.
+- For a product with variants, you can choose which variants to watch, and each shows its own status.
+- A watched variant going from out of stock to in stock produces exactly one Discord alert and one desktop notification naming the product and variant, within the check interval plus a few seconds. Unwatched variants never alert.
+- Checking a product costs one request no matter how many of its variants are watched.
+- No alert fires for variants that were in stock when added, or for errors.
 - Being blocked or rate-limited produces a visible warning and a back-off, not a stream of failed requests.
 - Watches and history survive a restart.
 - `pnpm check` and CI pass.
 
-### Phase 1 open questions
+### Phase 1 decisions
 
-1. **How fast does detection need to be?** 60 seconds is the proposed default. Faster means more requests and a higher chance of being flagged.
-2. **Which Pokémon Center region?** US only, or others too?
-3. **Discord only for alerts?** Or also a desktop notification on your Mac?
-4. **What kinds of products?** Single items only, or also items with sizes or variants that stock separately?
-5. **How long to keep check history?** 7 days is proposed.
+- **Detection speed:** as fast as is safe from one IP without proxies. 15-second default, 10-second minimum (see [Check frequency](#check-frequency-and-rate-limits-proposed)).
+- **Region:** Pokémon Center US only.
+- **Products:** both single items and products with variants. You choose which variants to watch.
+- **Alerts:** Discord, plus macOS desktop notifications, plus live dashboard updates.
+- **Check history:** kept for 7 days. Stock change events are kept indefinitely.
+
+The remaining **(proposed)** values (exact rate limits, table columns, route names) are starting points. The stock-check spike will confirm or adjust them.
 
 ## Roadmap
 
