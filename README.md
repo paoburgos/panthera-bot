@@ -89,13 +89,13 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for branch naming, commit conventions and
 
 ## Planned Retailers
 
-| Retailer       | Priority | Notes                                                |
-| -------------- | -------- | ---------------------------------------------------- |
-| Pokémon Center | High     | Frequent limited drops; queue system on big releases |
-| Amazon         | High     | Variants, third-party sellers, price checks needed   |
-| Target         | Medium   | Popular for TCG restocks                             |
-| Best Buy       | Medium   | Queue/"please wait" flow on hot items                |
-| Walmart        | Low      | Bot protection is aggressive                         |
+| Retailer       | Priority       | Notes                                                                                                                             |
+| -------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Target         | High (Phase 1) | Popular for TCG restocks; pages load for plain requests ([spike findings](#spike-findings-2026-12))                               |
+| Amazon         | High           | Variants, third-party sellers, price checks needed                                                                                |
+| Best Buy       | Medium         | Queue/"please wait" flow on hot items; its stock data endpoints are disallowed in `robots.txt`, so stock comes from product pages |
+| Pokémon Center | On hold        | Frequent limited drops, but automated visitors get an hCaptcha ([spike findings](#spike-findings-2026-12))                        |
+| Walmart        | Low            | Bot protection is aggressive                                                                                                      |
 
 The list will grow as the adapter system matures.
 
@@ -254,17 +254,33 @@ The packages compile to `dist/` and the apps import them from there. `pnpm dev`,
 
 ## Phase 1 Design: Restock Monitor (Draft)
 
-> **Status:** Draft for review. Nothing here is built yet. The owner's decisions are listed in [Phase 1 decisions](#phase-1-decisions). Items marked **(proposed)** are starting values to confirm or tune, mostly after the stock-check spike.
+> **Status:** Draft for review. Nothing here is built yet. The owner's decisions are listed in [Phase 1 decisions](#phase-1-decisions). Items marked **(proposed)** are starting values to confirm or tune, mostly after the Target product-page check. **Phase 1 now targets Target, not Pokémon Center**, because of the [spike findings](#spike-findings-2026-12).
+
+### Spike findings (2026-12)
+
+A short throwaway experiment tested whether each retailer can be monitored without getting around bot protection. It made only a handful of requests, identified itself honestly, and saved nothing to the repo.
+
+| Retailer       | Plain HTTP request                                                    | Real browser (Playwright, no disguises)               | `robots.txt`                                                                                                   |
+| -------------- | --------------------------------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Pokémon Center | Blocked: a 1 KB Imperva (Incapsula) bot-check page instead of content | Blocked: Imperva shows an hCaptcha "I am human" check | Disallows its stock and price data (`/availabilities`, `/items`, `/prices`, `/cortex`, `/site/*/resourceapi/`) |
+| Target         | Works: full homepage (about 380 KB), no bot check                     | Not needed                                            | Product pages (`/p/...`) allowed                                                                               |
+| Best Buy       | Works: full homepage (about 600 KB), no bot check                     | Not needed                                            | Product pages allowed; stock data endpoints (`/availability/*`, `/fulfillment/*`, `/api/*.json`) disallowed    |
+
+**What this means:**
+
+- **Pokémon Center can't be monitored automatically without getting around a CAPTCHA,** which Panthera never does. It's on hold. The only other route would be you solving the CAPTCHA once in a visible browser and the bot reusing that pass for automated checks. That works against the purpose of the check, carries the most account and Terms of Service risk, and could stop working at any time, so it's not planned. If it's ever reconsidered, it must be a deliberate decision.
+- **Target is the Phase 1 retailer.** It's popular for Pokémon TCG restocks, serves pages to plain requests, and doesn't fence off product pages, so the fast, lightweight-check design still applies.
+- **Still to confirm:** where Target puts stock and variant data on a product page. The homepage builds its content in the browser and has no product links, so this needs a short check on 2–3 real product pages (a TCG item and a product with options, one in stock and one out of stock).
 
 ### Goal
 
-Watch Pokémon Center product pages and tell you within seconds when an item comes back in stock. Phase 1 only **detects and alerts**. It never logs in, adds to cart or buys anything. The point is to prove detection is fast and accurate before any money is involved.
+Watch Target product pages and tell you within seconds when an item comes back in stock. Phase 1 only **detects and alerts**. It never logs in, adds to cart or buys anything. The point is to prove detection is fast and accurate before any money is involved.
 
 ### Scope
 
 **In scope**
 
-- One retailer: Pokémon Center, US site only (pokemoncenter.com).
+- One retailer: Target, US site (target.com), shipping availability **(proposed: confirm whether in-store pickup stock matters too)**.
 - Add, pause, resume and remove watched products from the dashboard by pasting a product URL.
 - **Variants:** for products sold in sizes or other options that stock separately (plush sizes, apparel), choose which variants to watch. Each watched variant has its own stock status and alerts. Single items work the same way, with one variant.
 - Periodic stock checks with safe rate limits.
@@ -275,14 +291,15 @@ Watch Pokémon Center product pages and tell you within seconds when an item com
 **Out of scope (later phases)**
 
 - Logging in, carts, checkout, payment.
-- Other retailers.
+- Other retailers, including Pokémon Center (on hold, see [spike findings](#spike-findings-2026-12)).
 - Scheduled drops (starting at a known release time).
 - Email, SMS or push notifications.
 - Running on a server; Phase 1 runs on your machine like the skeleton.
 
 **Never**
 
-- Bypassing CAPTCHAs, queues or bot protection. If Pokémon Center shows a challenge or blocks requests, the monitor backs off, pauses that site and tells you.
+- Bypassing CAPTCHAs, queues or bot protection, including disguising automation or rotating proxies. If a retailer shows a challenge or blocks requests, the monitor backs off, pauses that site and tells you.
+- Requesting paths a retailer's `robots.txt` disallows.
 
 ### How it works
 
@@ -292,7 +309,7 @@ Dashboard ──(add URL, pick variants)──▶ API ──▶ Watch store (SQL
                                   Scheduler ◀───────┘   picks the next due product
                                       │
                                       ▼
-                Pokémon Center adapter: checkStock(product)
+                Target adapter: checkStock(product)
                       (one request → status of every variant)
                                       │
                                       ▼
@@ -303,7 +320,7 @@ Dashboard ──(add URL, pick variants)──▶ API ──▶ Watch store (SQL
 ```
 
 1. **You add a product** by pasting its URL. The server asks the site registry which adapter matches and fetches the product once to show a preview: name, image and each variant with its current stock and price. You tick the variants to watch (all of them by default) and save. A product without options has a single variant, so the flow is the same.
-2. **The scheduler** wakes each product on its interval, with a little random jitter so checks don't line up. A per-site limiter caps how fast we hit Pokémon Center no matter how many products are watched.
+2. **The scheduler** wakes each product on its interval, with a little random jitter so checks don't line up. A per-site limiter caps how fast we hit Target no matter how many products are watched.
 3. **The adapter** fetches the product **once** and returns the status of every variant: `in stock` (with price) or `out of stock`, or an error for the whole product such as "blocked" or "page changed". Watching five sizes of one plush costs the same single request as watching one.
 4. **The change detector** compares each watched variant with its last known status. Only a change from out of stock to in stock triggers an alert, one per variant. A variant must be seen out of stock first, so adding an in-stock item doesn't fire an alert. Variants that appear or disappear on the retailer's side are flagged in the dashboard rather than silently dropped.
 5. **The notifier** sends the alert to every enabled channel at once, naming the product and variant (for example "Snorlax Plush, Large"):
@@ -315,12 +332,12 @@ Dashboard ──(add URL, pick variants)──▶ API ──▶ Watch store (SQL
 
 ### Detecting stock (proposed)
 
-How Pokémon Center exposes stock isn't confirmed yet, so the first step is a **short throwaway spike** to find out. The order of preference:
+The spike showed Target serves pages to plain requests. Where it puts stock on a product page isn't confirmed yet, so the next step is a **short check of 2–3 real Target product pages**. The order of preference:
 
-1. **Plain HTTP request** (`fetch`) for the product page or the data it loads, then read availability from structured data in the response. This is the fastest and lightest option.
-2. **Real browser (Playwright)** only if the data isn't available without running the page's JavaScript. It's slower and heavier, so it would be the fallback, not the default.
+1. **Plain HTTP request** (`fetch`) for the product page or data it loads that `robots.txt` allows, then read availability from structured data in the response. This is the fastest and lightest option.
+2. **Real browser (Playwright)** only if the data isn't available without running the page's JavaScript. It's slower and heavier, so it would be the fallback, not the default. Playwright is already confirmed to work on this machine.
 
-The spike also confirms how variants appear in the data, ideally with a stock flag per variant in the same response. It saves real responses (in stock, out of stock, a product with variants where only some are in stock, an unavailable product) as test fixtures, so the parser can be tested without network access.
+The check also confirms how variants appear in the data, ideally with a stock flag per variant in the same response. It saves real responses (in stock, out of stock, a product with variants where only some are in stock, an unavailable product) as test fixtures, so the parser can be tested without network access.
 
 ### Check frequency and rate limits (proposed)
 
@@ -343,7 +360,7 @@ These are starting values to tune after the spike:
 **How Panthera stays fast without more requests:**
 
 - **Lightweight checks.** Use the smallest response that contains stock data, found during the spike, instead of loading a full page or a browser.
-- **Warm connections.** The server keeps its connection to Pokémon Center open between checks, which saves the setup time on every request.
+- **Warm connections.** The server keeps its connection to Target open between checks, which saves the setup time on every request.
 - **Instant alerts.** The alert is sent the moment a change is detected, with no batching.
 - **Drop mode (later phase).** For a known release time, check faster for a short window around the drop, then return to normal. This gets the speed when it matters without constant high volume.
 
@@ -385,7 +402,7 @@ Request and response bodies are Zod schemas in `@panthera/shared`, so the dashbo
 ┌─────────────────────────────────────────────────────────────┐
 │ Panthera Bot                               ● Server online   │
 ├─────────────────────────────────────────────────────────────┤
-│ [ Paste a Pokémon Center product URL...        ] [ Watch ]  │
+│ [ Paste a Target product URL...                ] [ Watch ]  │
 ├─────────────────────────────────────────────────────────────┤
 │ Product              Status        Price   Last check  Every│
 │ Pikachu ETB          ● In stock    $49.99  12s ago     15s  │
@@ -417,7 +434,7 @@ Adding a product with variants:
   - `describeProduct(url)`: name, image and the list of variants (ID and label).
   - `checkStock(product)`: one request returning the status (and price) of every variant.
 
-  Add the Pokémon Center stock checker with fixture-based parser tests.
+  Add the Target stock checker with fixture-based parser tests.
 
 - **`apps/server`:** add the database layer, scheduler, change detector, notifier, watch routes and SSE stream.
 - **`packages/shared`:** add product, variant, check and event schemas.
@@ -426,7 +443,7 @@ Adding a product with variants:
 ### Security and reliability
 
 - **Discord webhook URL is a secret.** It lives in `.env` (`DISCORD_WEBHOOK_URL`), never in the database, and is added to the log redaction list.
-- **Retailer text is untrusted.** Product and variant names come from Pokémon Center's pages, so the desktop notifier never builds a shell command or script from them. It runs `osascript` with `execFile` (no shell) and passes the title and message as separate arguments that the script only reads, so a crafted product name can't run commands. Discord messages disable mentions, so a name containing `@everyone` can't ping anyone.
+- **Retailer text is untrusted.** Product and variant names come from the retailer's pages, so the desktop notifier never builds a shell command or script from them. It runs `osascript` with `execFile` (no shell) and passes the title and message as separate arguments that the script only reads, so a crafted product name can't run commands. Discord messages disable mentions, so a name containing `@everyone` can't ping anyone.
 - **Server stays local-only.** Phase 1 still has no login, which is acceptable because nothing can buy anything. Before Phase 2 adds checkout, three items deferred from the skeleton must be done: an API login, log redaction for nested fields (such as `req.body.password`), and logging plus request IDs for `HTTPException` errors.
 - **Never alert twice for one restock.** An event is recorded before the alert is sent, and the alert is retried if Discord fails.
 - **A crash or restart loses nothing.** Watches and history are in SQLite, and the scheduler resumes from the stored last-check times.
@@ -434,7 +451,7 @@ Adding a product with variants:
 
 ### Done when
 
-- You can add a real Pokémon Center product URL and see its live status in the dashboard.
+- You can add a real Target product URL and see its live status in the dashboard.
 - For a product with variants, you can choose which variants to watch, and each shows its own status.
 - A watched variant going from out of stock to in stock produces exactly one Discord alert and one desktop notification naming the product and variant, within the check interval plus a few seconds. Unwatched variants never alert.
 - Checking a product costs one request no matter how many of its variants are watched.
@@ -446,12 +463,12 @@ Adding a product with variants:
 ### Phase 1 decisions
 
 - **Detection speed:** as fast as is safe from one IP without proxies. 15-second default, 10-second minimum (see [Check frequency](#check-frequency-and-rate-limits-proposed)).
-- **Region:** Pokémon Center US only.
+- **Retailer:** Target (US). Originally Pokémon Center US; changed after the [spike](#spike-findings-2026-12) found it requires a CAPTCHA for automated visitors. Pokémon Center is on hold.
 - **Products:** both single items and products with variants. You choose which variants to watch.
 - **Alerts:** Discord, plus macOS desktop notifications, plus live dashboard updates.
 - **Check history:** kept for 7 days. Stock change events are kept indefinitely.
 
-The remaining **(proposed)** values (exact rate limits, table columns, route names) are starting points. The stock-check spike will confirm or adjust them.
+The remaining **(proposed)** values (exact rate limits, table columns, route names, pickup vs. shipping stock) are starting points. The Target product-page check will confirm or adjust them.
 
 ## Roadmap
 
@@ -463,7 +480,7 @@ The remaining **(proposed)** values (exact rate limits, table columns, route nam
 
 ### Phase 1: Monitoring MVP
 
-- Stock monitoring for one retailer (likely Pokémon Center)
+- Stock monitoring for one retailer: Target (Pokémon Center is on hold, see [spike findings](#spike-findings-2026-12))
 - Discord/desktop notifications when an item restocks
 - No purchasing yet. Validate detection speed and accuracy first
 - Design: see [Phase 1 Design: Restock Monitor](#phase-1-design-restock-monitor-draft)
@@ -488,7 +505,8 @@ The remaining **(proposed)** values (exact rate limits, table columns, route nam
 
 ### Phase 5: Expansion
 
-- More retailers (Target, Best Buy, etc.)
+- More retailers (Best Buy, etc.)
+- Revisit Pokémon Center only if it can be monitored without getting around its bot protection
 - Scheduled drops (start tasks at a known release time)
 - Optional deployment to a server/VPS for 24/7 uptime
 
