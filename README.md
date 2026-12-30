@@ -284,6 +284,7 @@ Watch Target product pages and tell you within seconds when an item comes back i
 - Add, pause, resume and remove watched products from the dashboard by pasting a product URL.
 - **Variants:** for products sold in sizes or other options that stock separately (plush sizes, apparel), choose which variants to watch. Each watched variant has its own stock status and alerts. Single items work the same way, with one variant.
 - Periodic stock checks with safe rate limits.
+- **Max price:** an optional price ceiling per product, with an optional override per variant. A variant only counts as available, and only alerts, when it's in stock **at or below** your max price. See [Price conditions](#price-conditions).
 - An alert when a watched variant changes from out of stock to in stock: a Discord message, a macOS desktop notification, and a live update in the dashboard.
 - A history of checks and stock changes per product and variant.
 - Watches survive a restart.
@@ -322,7 +323,7 @@ Dashboard ──(add URL, pick variants)──▶ API ──▶ Watch store (SQL
 1. **You add a product** by pasting its URL. The server asks the site registry which adapter matches and fetches the product once to show a preview: name, image and each variant with its current stock and price. You tick the variants to watch (all of them by default) and save. A product without options has a single variant, so the flow is the same.
 2. **The scheduler** wakes each product on its interval, with a little random jitter so checks don't line up. A per-site limiter caps how fast we hit Target no matter how many products are watched.
 3. **The adapter** fetches the product **once** and returns the status of every variant: `in stock` (with price) or `out of stock`, or an error for the whole product such as "blocked" or "page changed". Watching five sizes of one plush costs the same single request as watching one.
-4. **The change detector** compares each watched variant with its last known status. Only a change from out of stock to in stock triggers an alert, one per variant. A variant must be seen out of stock first, so adding an in-stock item doesn't fire an alert. Variants that appear or disappear on the retailer's side are flagged in the dashboard rather than silently dropped.
+4. **The change detector** compares each watched variant with its last known status. A variant is **available** when it's in stock and its price is at or below its max price (or it has no max price). Only a change from not available to available triggers an alert, one per variant. A variant must be seen not available first, so adding an already-available item doesn't fire an alert. Variants that appear or disappear on the retailer's side are flagged in the dashboard rather than silently dropped.
 5. **The notifier** sends the alert to every enabled channel at once, naming the product and variant (for example "Snorlax Plush, Large"):
    - **Discord:** a message through a webhook, so it reaches your phone too.
    - **macOS desktop notification:** shown by the Mac the server runs on, through the built-in `osascript` tool (no extra dependency). On by default on macOS, and it can be turned off with `DESKTOP_NOTIFICATIONS=false`.
@@ -368,12 +369,12 @@ These are starting values to tune after the spike:
 
 Stored in a local SQLite file through Drizzle ORM. Times are stored in UTC, prices in whole cents.
 
-| Table          | Holds                                                                                                   |
-| -------------- | ------------------------------------------------------------------------------------------------------- |
-| `products`     | Product URL, site, name, image, check interval, paused flag, last checked time, back-off state          |
-| `variants`     | Product, the retailer's variant ID, label (e.g. "Large"), watched flag, last status, last price         |
-| `stock_checks` | One row per product check: time, outcome (ok or error type), duration                                   |
-| `stock_events` | Status changes per variant (out → in, in → out, appeared, disappeared), plus whether the alert was sent |
+| Table          | Holds                                                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `products`     | Product URL, site, name, image, check interval, paused flag, max price (optional), last checked time, back-off state           |
+| `variants`     | Product, the retailer's variant ID, label (e.g. "Large"), watched flag, max price override (optional), last status, last price |
+| `stock_checks` | One row per product check: time, outcome (ok or error type), duration                                                          |
+| `stock_events` | Status changes per variant (out → in, in → out, appeared, disappeared), plus whether the alert was sent                        |
 
 The scheduler works on `products`; alerts and status work on `variants`. `stock_checks` grows quickly (about 5,760 rows per product per day at 15 s), so old rows are pruned after **7 days**. `stock_events` are kept.
 
@@ -386,8 +387,8 @@ All routes stay under `/api` on the local-only server.
 | `POST /api/products/preview`   | Look up a product URL: name, image, variants and their stock. Saves nothing |
 | `POST /api/products`           | Start watching a product, with the chosen variant IDs                       |
 | `GET /api/products`            | List watched products and variants with their current status                |
-| `PATCH /api/products/:id`      | Change interval, pause or resume                                            |
-| `PATCH /api/variants/:id`      | Turn watching a single variant on or off                                    |
+| `PATCH /api/products/:id`      | Change interval or max price, pause or resume                               |
+| `PATCH /api/variants/:id`      | Turn watching a single variant on or off, or set its max price override     |
 | `DELETE /api/products/:id`     | Stop watching a product and its variants                                    |
 | `GET /api/products/:id/events` | Stock change history for the product's variants                             |
 | `POST /api/products/:id/check` | Run a check now                                                             |
@@ -404,28 +405,54 @@ Request and response bodies are Zod schemas in `@panthera/shared`, so the dashbo
 ├─────────────────────────────────────────────────────────────┤
 │ [ Paste a Target product URL...                ] [ Watch ]  │
 ├─────────────────────────────────────────────────────────────┤
-│ Product              Status        Price   Last check  Every│
-│ Pikachu ETB          ● In stock    $49.99  12s ago     15s  │
-│ ▾ Snorlax Plush                            8s ago      15s  │
-│     Small            ● In stock    $24.99                   │
-│     Large            ○ Out of stock  —                      │
+│ Product              Status          Price   Max     Check  │
+│ Pikachu ETB          ● Available     $49.99  $55.00  12s ago│
+│ ▾ Snorlax Plush                              $30.00  8s ago │
+│     Small            ● Available     $24.99                 │
+│     Large            ◐ Above max     $39.99                 │
 │     Jumbo (not watched)                                     │
-│ Mew Booster Box      ⚠ Backing off   —     3m ago      15s  │
+│ Mew Booster Box      ⚠ Backing off     —     —       3m ago │
 └─────────────────────────────────────────────────────────────┘
 
 Adding a product with variants:
 ┌─────────────────────────────────────────────────────────────┐
 │ Snorlax Plush                                    [ image ]  │
 │ [x] Small    ● In stock     $24.99                          │
-│ [x] Large    ○ Out of stock                                 │
+│ [x] Large    ● In stock     $39.99                          │
 │ [ ] Jumbo    ○ Out of stock                                 │
-│                                            [ Watch 2 ]      │
+│ Max price: [ $30.00 ]  (optional)          [ Watch 2 ]      │
 └─────────────────────────────────────────────────────────────┘
 ```
 
 - The watchlist updates live over SSE. Products with variants expand to show each variant's status.
 - Each product opens a detail view with the stock change history of its variants, and lets you change which variants are watched.
 - A banner appears when the site is backing off or blocked.
+- Variants in stock but over the max price show as **Above max** with their current price, so you can see the price without getting alerted.
+
+### Price conditions
+
+You can set an optional **max price** on a product, and override it for individual variants (for example, a higher max for a Jumbo plush). Prices are compared in whole cents.
+
+**In Phase 1 (alerts only):**
+
+| Situation                                                | What happens                                                                          |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Restocks at or below max price                           | Alert                                                                                 |
+| Restocks above max price                                 | No alert. Dashboard shows "Above max" with the price                                  |
+| In stock above max, then the price drops to max or below | Alert ("price dropped to $X")                                                         |
+| Available, then the price rises above max                | No alert. Status changes to "Above max", recorded in the history                      |
+| Price can't be read (missing or unparseable)             | Treated as **not** available when a max price is set: never alert on an unknown price |
+| No max price set                                         | Alerts on any restock, as before                                                      |
+
+For multi-seller retailers like Amazon, the price that counts is the offer that would actually be bought, so a seller condition (for example "sold by Amazon") would sit beside the max price. That's decided with the retailer choice.
+
+**In Phase 2 (checkout), the max price becomes a hard stop before buying, not a reason to cancel afterwards.** Cancelling after an order is placed isn't reliable: a retailer may ship fast, refuse the cancellation, or charge first and refund days later. So the checkout flow:
+
+1. Re-reads the item price when adding to cart and again on the final review page, right before "Place Order".
+2. Compares the **final total** (item price × quantity, plus shipping and tax where shown) with your limits: max price per item, and optionally a max total per order.
+3. Aborts without placing the order if anything is over the limit or can't be read, and alerts you with the reason and the prices it saw.
+
+Dry-run mode goes through the same checks, so you can see exactly where it would have stopped.
 
 ### Code changes (proposed)
 
@@ -456,6 +483,7 @@ Adding a product with variants:
 - A watched variant going from out of stock to in stock produces exactly one Discord alert and one desktop notification naming the product and variant, within the check interval plus a few seconds. Unwatched variants never alert.
 - Checking a product costs one request no matter how many of its variants are watched.
 - No alert fires for variants that were in stock when added, or for errors.
+- With a max price set, a restock above it doesn't alert, a price drop to the max or below does, and an unreadable price never alerts.
 - Being blocked or rate-limited produces a visible warning and a back-off, not a stream of failed requests.
 - Watches and history survive a restart.
 - `pnpm check` and CI pass.
@@ -467,6 +495,7 @@ Adding a product with variants:
 - **Products:** both single items and products with variants. You choose which variants to watch.
 - **Alerts:** Discord, plus macOS desktop notifications, plus live dashboard updates.
 - **Check history:** kept for 7 days. Stock change events are kept indefinitely.
+- **Max price:** optional per product, with per-variant overrides. Phase 1 alerts only at or below it; Phase 2 checkout aborts before placing an order if the price or total is over the limit.
 
 The remaining **(proposed)** values (exact rate limits, table columns, route names, pickup vs. shipping stock) are starting points. The Target product-page check will confirm or adjust them.
 
@@ -490,6 +519,7 @@ The remaining **(proposed)** values (exact rate limits, table columns, route nam
 - Automated checkout for the first retailer
 - Dry-run mode (go through every step except the final "Place Order")
 - Purchase safeguards: max price, max quantity, one-order-per-task
+- Price re-checked at cart and final review; the order is aborted, never placed, if the price or total is over the limit (see [Price conditions](#price-conditions))
 
 ### Phase 3: Multi-Retailer
 
