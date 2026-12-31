@@ -89,13 +89,13 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for branch naming, commit conventions and
 
 ## Planned Retailers
 
-| Retailer       | Priority       | Notes                                                                                                                                                                    |
-| -------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Amazon         | High (Phase 1) | Product pages load for plain requests; seller and price checks needed ([spike findings](#spike-findings-2026-12))                                                        |
-| Pokémon Center | High (Phase 1) | Frequent limited drops; behind Imperva bot protection, so it needs a visible browser and you to solve its checks ([details](#pokémon-center-human-in-the-loop-proposed)) |
-| Target         | Medium         | Popular for TCG restocks; pages load for plain requests                                                                                                                  |
-| Best Buy       | Medium         | Queue/"please wait" flow on hot items; its stock data endpoints are disallowed in `robots.txt`, so stock comes from product pages                                        |
-| Walmart        | Low            | Bot protection is aggressive                                                                                                                                             |
+| Retailer       | Priority       | Notes                                                                                                                             |
+| -------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Amazon         | High (Phase 1) | Product pages load for plain requests; seller and price checks needed ([spike findings](#spike-findings-2026-12))                 |
+| Target         | Medium         | Popular for TCG restocks; pages load for plain requests                                                                           |
+| Best Buy       | Medium         | Queue/"please wait" flow on hot items; its stock data endpoints are disallowed in `robots.txt`, so stock comes from product pages |
+| Pokémon Center | On hold        | Frequent limited drops, but Imperva blocks automated browsers outright ([spike findings](#spike-findings-2026-12))                |
+| Walmart        | Low            | Bot protection is aggressive                                                                                                      |
 
 Retailers are plug-ins. Each one is an adapter, and you choose which to use by enabling it and pasting its product URLs (see [Choosing retailers](#choosing-retailers)).
 
@@ -256,34 +256,34 @@ The packages compile to `dist/` and the apps import them from there. `pnpm dev`,
 
 ## Phase 1 Design: Restock Monitor (Draft)
 
-> **Status:** Draft for review. Nothing here is built yet. The owner's decisions are listed in [Phase 1 decisions](#phase-1-decisions). Items marked **(proposed)** are starting values to confirm or tune, mostly after the product-page experiments. **Phase 1 targets Amazon and Pokémon Center**, with retailers as adapters you can enable or disable.
+> **Status:** Draft for review. Nothing here is built yet. The owner's decisions are listed in [Phase 1 decisions](#phase-1-decisions). Items marked **(proposed)** are starting values to confirm or tune, mostly after the product-page experiments. **Phase 1 targets Amazon only**, with retailers as adapters you can enable or disable so more can be added later.
 
 ### Spike findings (2026-12)
 
 A short throwaway experiment tested whether each retailer can be monitored without getting around bot protection. It made only a handful of requests, identified itself honestly, and saved nothing to the repo.
 
-| Retailer       | Plain HTTP request                                                                                                                             | Real browser (Playwright, no disguises)               | `robots.txt`                                                                                                                                                                        |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pokémon Center | Blocked on the homepage and a product page: a 1 KB Imperva (Incapsula) bot-check page instead of content                                       | Blocked: Imperva shows an hCaptcha "I am human" check | Disallows its stock and price data (`/availabilities`, `/items`, `/prices`, `/cortex`, `/site/*/resourceapi/`)                                                                      |
-| Amazon         | Works: full product page (about 700 KB), no bot check; stock is in the page's availability section (the sample showed "Currently unavailable") | Not needed                                            | Product pages (`/dp/...`) allowed; availability and variant-switching endpoints (`/gp/product/product-availability`, `/dp/product-availability/`, `/dp/twister-update/`) disallowed |
-| Target         | Works: full homepage (about 380 KB), no bot check                                                                                              | Not needed                                            | Product pages (`/p/...`) allowed                                                                                                                                                    |
-| Best Buy       | Works: full homepage (about 600 KB), no bot check                                                                                              | Not needed                                            | Product pages allowed; stock data endpoints (`/availability/*`, `/fulfillment/*`, `/api/*.json`) disallowed                                                                         |
+| Retailer       | Plain HTTP request                                                                                                                             | Real browser (Playwright, no disguises)                                                                          | `robots.txt`                                                                                                                                                                        |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pokémon Center | Blocked on the homepage and a product page: a 1 KB Imperva (Incapsula) bot-check page instead of content                                       | Blocked: first an hCaptcha check; on a later visit (2026-12-31), "Access denied, Error 15" with nothing to solve | Disallows its stock and price data (`/availabilities`, `/items`, `/prices`, `/cortex`, `/site/*/resourceapi/`)                                                                      |
+| Amazon         | Works: full product page (about 700 KB), no bot check; stock is in the page's availability section (the sample showed "Currently unavailable") | Not needed                                                                                                       | Product pages (`/dp/...`) allowed; availability and variant-switching endpoints (`/gp/product/product-availability`, `/dp/product-availability/`, `/dp/twister-update/`) disallowed |
+| Target         | Works: full homepage (about 380 KB), no bot check                                                                                              | Not needed                                                                                                       | Product pages (`/p/...`) allowed                                                                                                                                                    |
+| Best Buy       | Works: full homepage (about 600 KB), no bot check                                                                                              | Not needed                                                                                                       | Product pages allowed; stock data endpoints (`/availability/*`, `/fulfillment/*`, `/api/*.json`) disallowed                                                                         |
 
 **What this means:**
 
 - **Amazon can be read with plain requests.** Stock, price and seller come from the product page itself, never from the endpoints `robots.txt` disallows.
-- **Pokémon Center won't let a bot through on its own.** Imperva wants a human, even for a real browser. The owner decided on 2026-12-30 to keep it in Phase 1 with a **human-in-the-loop** design: a visible browser on your Mac, and you solve any check yourself (see [Pokémon Center: human-in-the-loop](#pokémon-center-human-in-the-loop-proposed)). Whether checks then go through for long enough to be useful is untested; that's the next experiment.
+- **Pokémon Center is on hold.** Imperva blocks automated browsers. A test of the "you solve the CAPTCHA" approach (2026-12-31) got a hard block ("Access denied, Error 15") on the first page load, with no check to solve. The only ways past it would be disguising the automation or routing through other IPs, which Panthera never does. It's revisited only if Pokémon Center ever offers a way to check stock that doesn't fight its bot protection.
 - **Target and Best Buy** are also readable with plain requests and stay on the list for later.
 
 ### Goal
 
-Watch product pages on Amazon and Pokémon Center and tell you as soon as an item comes back in stock. Phase 1 only **detects and alerts**. It never logs in, adds to cart or buys anything. The point is to prove detection is fast and accurate before any money is involved.
+Watch Amazon product pages and tell you as soon as an item comes back in stock. Phase 1 only **detects and alerts**. It never logs in, adds to cart or buys anything. The point is to prove detection is fast and accurate before any money is involved.
 
 ### Scope
 
 **In scope**
 
-- Two retailers, US sites: Amazon (amazon.com) and Pokémon Center (pokemoncenter.com). Each is an adapter you can enable or disable (see [Choosing retailers](#choosing-retailers)).
+- One retailer: Amazon, US site (amazon.com). Retailers are adapters you can enable or disable, so others can be added later (see [Choosing retailers](#choosing-retailers)).
 - **Amazon seller condition (proposed):** only offers sold by Amazon count by default, so marked-up third-party listings don't alert. It can be turned off per product.
 - Add, pause, resume and remove watched products from the dashboard by pasting a product URL.
 - **Variants:** for products sold in sizes or other options that stock separately (plush sizes, apparel), choose which variants to watch. Each watched variant has its own stock status and alerts. Single items work the same way, with one variant.
@@ -296,7 +296,7 @@ Watch product pages on Amazon and Pokémon Center and tell you as soon as an ite
 **Out of scope (later phases)**
 
 - Logging in, carts, checkout, payment.
-- Other retailers (Target and Best Buy are next, see [Planned Retailers](#planned-retailers)).
+- Other retailers (Target and Best Buy are next, Pokémon Center is on hold; see [Planned Retailers](#planned-retailers)).
 - Scheduled drops (starting at a known release time).
 - Email, SMS or push notifications.
 - Running on a server; Phase 1 runs on your machine like the skeleton.
@@ -314,19 +314,6 @@ Watch product pages on Amazon and Pokémon Center and tell you as soon as an ite
 - **Retailers run independently.** Each has its own scheduler queue and rate limiter, so a slow, blocked or paused retailer never delays another.
 - **Adding a retailer later** means a new adapter plus test fixtures. The scheduler, notifier and dashboard don't change.
 
-### Pokémon Center: human-in-the-loop (proposed)
-
-Pokémon Center is protected by Imperva, which shows an hCaptcha to automated browsers. Panthera won't get around it, so a human handles it:
-
-- **A visible browser.** Pokémon Center checks run in a visible Chromium window on your Mac, driven by Playwright, with its own Panthera browser profile. That profile is separate from your personal Chrome and has no Pokémon Center login in Phase 1.
-- **No disguises.** It's unmodified Playwright Chromium: no stealth plugins, no faked fingerprint or user agent, no CAPTCHA-solving service.
-- **You solve the checks.** When Imperva shows a challenge, Pokémon Center checks pause and you get an alert ("Pokémon Center needs you to solve a check"). You solve it yourself in that window, and checks resume once a product page loads. Until then Pokémon Center stays paused; Amazon keeps running.
-- **Product pages only.** It loads `/product/...` pages, which `robots.txt` allows, and never calls the disallowed data endpoints itself. The page's own scripts load what any visitor's browser loads.
-- **Slower.** Each check is a full page load taking a few seconds, so it starts at a 60-second interval, one page at a time.
-- **Needs your Mac and you nearby.** It can't run headless or on a server, which fits Phase 1 running locally.
-- **The risk, stated plainly.** Pokémon Center blocks automated visitors on purpose. Even with a human solving every check, automated checks may break its Terms of Service, and your IP (or later an account) could be flagged. The owner accepted this for personal use.
-- **Untested:** after you solve a check, do page loads go through for minutes, hours, or not at all? If Imperva challenges nearly every load, Pokémon Center monitoring isn't practical and goes back on hold. The next experiment answers this.
-
 ### How it works
 
 ```
@@ -336,7 +323,7 @@ Dashboard ──(add URL, pick variants)──▶ API ──▶ Watch store (SQL
                                       │
                                       ▼
                 Retailer adapter: checkStock(product)
-                (Amazon: HTTP request · Pokémon Center: browser page load)
+                      (one request → status of every variant)
                                       │
                                       ▼
                 Change detector, per watched variant: out of stock → in stock?
@@ -365,12 +352,9 @@ Dashboard ──(add URL, pick variants)──▶ API ──▶ Watch store (SQL
 - Never call `/gp/product/product-availability`, `/dp/product-availability/` or `/dp/twister-update/`; `robots.txt` disallows them.
 - Amazon's "Robot Check" page counts as a challenge: back off and alert, never solve it automatically.
 
-**Pokémon Center: visible browser.** Load the product page in the Panthera browser window and read stock, price and variants from the rendered page (see [Pokémon Center: human-in-the-loop](#pokémon-center-human-in-the-loop-proposed)).
-
 **Next experiment:**
 
-- Amazon: a product in stock, and one with options.
-- Pokémon Center: a visible browser, you solve one check, then see how long product pages keep loading and where stock appears.
+- An Amazon product in stock, and one with options (sizes or colors).
 
 It saves real pages (in stock, out of stock, a product with variants where only some are in stock, an unavailable product, a challenge page) as test fixtures, so the parsers are tested without network access.
 
@@ -378,22 +362,23 @@ It saves real pages (in stock, out of stock, a product with variants where only 
 
 **Decision:** aim for the fastest detection that is still safe from **one home IP address**, without proxies. Commercial bots get second-level checks mainly by spreading requests across many proxy IPs, which is exactly what retailer bot protection is built to stop. Panthera won't rotate proxies or try to slip past rate limits, so its speed comes from efficient checks instead (see below).
 
-These are starting values per retailer, to tune after the next experiment:
+Starting values for Amazon, to tune after the next experiment. Each future retailer declares its own:
 
-| Setting                      | Amazon (HTTP)                                  | Pokémon Center (browser)             |
-| ---------------------------- | ---------------------------------------------- | ------------------------------------ |
-| Default interval per product | 15 seconds                                     | 60 seconds                           |
-| Minimum interval             | 10 seconds                                     | 30 seconds                           |
-| Jitter                       | ±20% of the interval                           | ±20% of the interval                 |
-| Retailer-wide cap            | 1 request every 2 seconds                      | 1 page load at a time                |
-| On 429 / 403 / challenge     | Back off exponentially, up to 15 minutes, warn | Pause and ask you to solve the check |
-| Request timeout              | 10 seconds                                     | 30 seconds                           |
+| Setting                       | Proposed value                                               | Why                                                    |
+| ----------------------------- | ------------------------------------------------------------ | ------------------------------------------------------ |
+| Default interval per product  | 15 seconds                                                   | Detection within about 15–20 seconds                   |
+| Minimum interval              | 10 seconds                                                   | Lower than this risks the account and IP being flagged |
+| Jitter                        | ±20% of the interval                                         | Avoids a fixed, robotic pattern of requests            |
+| Retailer-wide cap             | 1 request every 2 seconds                                    | Holds no matter how many products are watched          |
+| Concurrent checks             | 2 per retailer                                               | Keeps load low                                         |
+| On HTTP 429 / 403 / challenge | Back off exponentially, up to 15 minutes, and show a warning | Stops hammering the site, tells you why                |
+| Request timeout               | 10 seconds                                                   | A slow check never blocks the queue                    |
 
 **The trade-off:** on Amazon, the retailer-wide cap means the 15-second interval holds for up to about 7 watched products (variants of the same product don't count extra, since one request covers them all). With more, each product is checked less often, and the dashboard shows the real interval each product is getting. Watching fewer, higher-priority products keeps detection fast.
 
 **How Panthera stays fast without more requests:**
 
-- **Lightweight checks.** Where a retailer allows it (Amazon), use plain HTTP requests instead of a browser.
+- **Lightweight checks.** Plain HTTP requests instead of a browser.
 - **Warm connections.** The server keeps its connection to each retailer open between checks, which saves the setup time on every request.
 - **Instant alerts.** The alert is sent the moment a change is detected, with no batching.
 - **Drop mode (later phase).** For a known release time, check faster for a short window around the drop, then return to normal. This gets the speed when it matters without constant high volume.
@@ -439,7 +424,7 @@ Request and response bodies are Zod schemas in `@panthera/shared`, so the dashbo
 ┌─────────────────────────────────────────────────────────────┐
 │ Panthera Bot                               ● Server online   │
 ├─────────────────────────────────────────────────────────────┤
-│ [ Paste an Amazon or Pokémon Center URL...      ] [ Watch ]  │
+│ [ Paste an Amazon product URL...                ] [ Watch ]  │
 ├─────────────────────────────────────────────────────────────┤
 │ Product              Status          Price   Max     Check  │
 │ Pikachu ETB          ● Available     $49.99  $55.00  12s ago│
@@ -499,7 +484,7 @@ Dry-run mode goes through the same checks, so you can see exactly where it would
   - `checkStock(product)`: one check returning the status (and price) of every variant.
   - Each adapter also declares its check method, interval limits and rate limits.
 
-  Add the Amazon checker (HTTP) and the Pokémon Center checker (Playwright, a new dependency) with fixture-based parser tests.
+  Add the Amazon checker (plain HTTP) with fixture-based parser tests.
 
 - **`apps/server`:** add the database layer, scheduler, change detector, notifier, watch routes and SSE stream.
 - **`packages/shared`:** add product, variant, check and event schemas.
@@ -512,18 +497,16 @@ Dry-run mode goes through the same checks, so you can see exactly where it would
 - **Server stays local-only.** Phase 1 still has no login, which is acceptable because nothing can buy anything. Before Phase 2 adds checkout, three items deferred from the skeleton must be done: an API login, log redaction for nested fields (such as `req.body.password`), and logging plus request IDs for `HTTPException` errors.
 - **Never alert twice for one restock.** An event is recorded before the alert is sent, and the alert is retried if Discord fails.
 - **A crash or restart loses nothing.** Watches and history are in SQLite, and the scheduler resumes from the stored last-check times.
-- **The Panthera browser profile stays local.** It lives in the gitignored data folder and holds only Pokémon Center's cookies, no passwords or payment details in Phase 1.
 - **No live network in tests or CI.** Adapters are tested against saved fixtures; the scheduler is tested with fake timers.
 
 ### Done when
 
-- You can add a real Amazon or Pokémon Center product URL and see its live status in the dashboard. An unsupported URL is rejected with the list of supported retailers.
+- You can add a real Amazon product URL and see its live status in the dashboard. An unsupported URL is rejected with the list of supported retailers.
 - Disabling a retailer pauses its products; enabling it resumes them.
 - For a product with variants, you can choose which variants to watch, and each shows its own status.
 - A watched variant going from out of stock to in stock produces exactly one Discord alert and one desktop notification naming the product and variant, within the check interval plus a few seconds. Unwatched variants never alert.
 - Checking a product costs one request (or one page load) no matter how many of its variants are watched, unless the Amazon experiment shows variant stock needs one request per variant.
 - On Amazon, a restock from a third-party seller doesn't alert while the seller condition is on.
-- When Pokémon Center shows a challenge, its checks pause and you get one alert asking you to solve it; Amazon keeps running.
 - No alert fires for variants that were in stock when added, or for errors.
 - With a max price set, a restock above it doesn't alert, a price drop to the max or below does, and an unreadable price never alerts.
 - Being blocked or rate-limited produces a visible warning and a back-off, not a stream of failed requests.
@@ -533,7 +516,7 @@ Dry-run mode goes through the same checks, so you can see exactly where it would
 ### Phase 1 decisions
 
 - **Detection speed:** as fast as is safe from one IP without proxies. 15-second default, 10-second minimum (see [Check frequency](#check-frequency-and-rate-limits-proposed)).
-- **Retailers:** choose per product by pasting its URL; enable or disable each retailer. Phase 1 supports Amazon and Pokémon Center (US). Pokémon Center uses a visible browser with you solving its checks, an approach the owner accepted on 2026-12-30.
+- **Retailers:** selectable. Each retailer is an adapter you enable or disable, and the pasted URL picks it. Phase 1 supports Amazon (US) only. Pokémon Center is on hold after Imperva blocked even a visible browser (2026-12-31).
 - **Products:** both single items and products with variants. You choose which variants to watch.
 - **Alerts:** Discord, plus macOS desktop notifications, plus live dashboard updates.
 - **Check history:** kept for 7 days. Stock change events are kept indefinitely.
@@ -551,7 +534,7 @@ The remaining **(proposed)** values (exact rate limits, table columns, route nam
 
 ### Phase 1: Monitoring MVP
 
-- Stock monitoring for Amazon and Pokémon Center, with retailers you can enable or disable
+- Stock monitoring for Amazon, with retailers you can enable or disable (Pokémon Center on hold, see [spike findings](#spike-findings-2026-12))
 - Discord/desktop notifications when an item restocks
 - No purchasing yet. Validate detection speed and accuracy first
 - Design: see [Phase 1 Design: Restock Monitor](#phase-1-design-restock-monitor-draft)
@@ -566,7 +549,7 @@ The remaining **(proposed)** values (exact rate limits, table columns, route nam
 ### Phase 3: Multi-Retailer
 
 - Add Target and Best Buy adapters
-- Checkout for the second retailer
+- Checkout for the new retailers
 - Run multiple tasks concurrently
 
 ### Phase 4: Usability & Hardening
